@@ -1,0 +1,19 @@
+# Configuration Supabase — fonctions (Annonces Ghana)
+# NON APPLIQUÉE, NON DÉPLOYÉE.
+
+# Le webhook Paystack ne peut pas envoyer de JWT Supabase : la
+# vérification JWT DOIT être désactivée pour lui, sinon Supabase
+# rejette l'appel avec 401 avant même l'exécution du code (et la
+# signature Paystack ne serait jamais vérifiée). La sécurité du
+# webhook repose sur la signature HMAC-SHA512 + la re-vérification
+# serveur-à-serveur, pas sur un JWT.
+[functions.paystack-webhook]
+verify_jwt = false
+
+# L'initialisation DOIT rester authentifiée : elle crée une ligne
+# de paiement et appelle Paystack avec le secret de la plateforme.
+# verify_jwt = true est le défaut de Supabase ; il est écrit ici
+# explicitement pour qu'aucune modification ultérieure ne le
+# désactive par inadvertance.
+[functions.paystack-initialize]
+verify_jwt = true
