@@ -19,7 +19,18 @@ n'existe à ce stade. Voir « Ce qui est démo / ce qui est réel ».
   `#/listing/:id` fiche, `#/publish` publier, `#/my-listings` mes
   annonces, `#/sponsoring` sponsoring interne, `#/external-sponsoring`
   sponsoring externe + calculateur, `#/trust` confiance/vérification,
-  `#/how-it-works`.
+  `#/how-it-works`, `#/search` recherche & filtres dédiée,
+  `#/messages` et `#/messages/:id` messagerie **démo uniquement**
+  (ce navigateur, voir ci-dessous), `#/seller/:name` profil vendeur,
+  `#/dashboard` tableau de bord vendeur (démo, sans compte),
+  `#/location` géolocalisation (centre approximatif),
+  `#/pay` écran de paiement désactivé (aucun détail collecté),
+  `#/payments` historique des paiements (état vide honnête).
+- Navigation basse mobile : Home / Categories / + / Messages / Profile ;
+  la navigation bureau est conservée. Le nom reste Annonces Ghana, le thème
+  vert/ambre/crème est conservé, sans photo externe et sans copie de la
+  maquette fournie par Frederico (structure reprise uniquement, voir
+  `docs/BENADEAL_MODEL_ADAPTATION.md`).
 - Recherche : texte, catégorie et sous-catégorie (13 catégories,
   taxonomie `TAXONOMY` dans `assets/app.js`), prix min/max, état,
   marque et attributs propres à chaque catégorie (marque, modèle,
@@ -56,7 +67,18 @@ n'existe à ce stade. Voir « Ce qui est démo / ce qui est réel ».
   ET par trigger SQL côté backend).
 - Sponsoring interne : épinglage / mise en avant. Tous les prix sont
   affichés **« Price to confirm »** — aucun prix inventé n'est présenté
-  comme définitif.
+  comme définitif. Les durées 1 / 3 / 7 jours et les packs externes du
+  modèle fourni (Starter / Pro / Premium) sont affichés de la même façon,
+  boutons désactivés, invendables tant que Frederico ne confirme pas les prix.
+- Messagerie instantanée — **DÉMO UNIQUEMENT** : conversations par annonce,
+  texte seul, horodatage, état « Sent » uniquement (aucun « lu » inventé),
+  blocage et signalement stockés dans ce navigateur uniquement, règles de
+  sécurité affichées dans chaque fil. Les messages sont stockés en
+  `localStorage`, ne sont envoyés à aucun autre téléphone, et aucune réponse
+  de vendeur n'est inventée. La vraie messagerie exige un nouveau projet
+  Supabase avec les migrations 0001 + 0002 + 0003 appliquées et
+  l'authentification connectée (voir `supabase/migrations/0003_messages.sql`,
+  brouillon non appliqué).
 - Sponsoring externe : calculateur local en pesewas entiers :
   100 GHS = 10 000 pesewas → commission 5 % = 500 → budget pub 95 % =
   9 500. La fonction d'appel publicitaire est un **stub uniquement** :
@@ -92,6 +114,12 @@ n'existe à ce stade. Voir « Ce qui est démo / ce qui est réel ».
   index catégorie/sous-catégorie, prix, popularité, lat/lon.
   Commentaires SQL interdisant tout numéro ou image de pièce
   d'identité.
+- `supabase/migrations/0003_messages.sql` (BROUILLON, non appliqué,
+  non déployé) : `conversations`, `messages` (texte seul, 1–1000
+  caractères, sans pièce jointe, non modifiables) et `message_blocks`,
+  RLS limitant lecture/écriture à l'acheteur et au vendeur de chaque
+  conversation. À appliquer après 0001 + 0002, uniquement dans un
+  nouveau projet Supabase, une fois l'authentification connectée.
 - `supabase/functions/paystack-webhook/index.ts` (Deno) : signature
   HMAC-SHA512 sur corps brut, re-vérification serveur-à-serveur
   Paystack, cohérence montant/pack/métadonnées, idempotence
@@ -159,7 +187,9 @@ n'existe à ce stade. Voir « Ce qui est démo / ce qui est réel ».
    appliquer `supabase/migrations/0001_annonces_ghana.sql` puis
    `supabase/migrations/0002_filtering_proximity_popularity.sql`,
    définir les 3 secrets des Edge Functions, déployer les 2 fonctions,
-   suivre `docs/PAYSTACK_SUPABASE_SETUP.md`.
+   suivre `docs/PAYSTACK_SUPABASE_SETUP.md`. La migration
+   `0003_messages.sql` ne s'applique qu'ensuite, une fois
+   l'authentification connectée, pour la vraie messagerie.
 3. **Paystack (compte de la plateforme, manuel)** : clés test puis
    live, URL du webhook = URL de la fonction déployée, test mode test
    (100 GHS → 5,00 / 95,00, `stub_queued`, rejeu = `already_processed`).

@@ -271,6 +271,10 @@ var FREE_LIMIT = 5;
 var STORAGE_LISTINGS = 'annonces-ghana:my-listings:v1';
 var STORAGE_VERIFICATION = 'annonces-ghana:verification:v1';
 var STORAGE_SPONSOR_REQUESTS = 'annonces-ghana:sponsor-requests:v1';
+var STORAGE_MESSAGES = 'annonces-ghana:messages:v1';
+var STORAGE_BLOCKS = 'annonces-ghana:message-blocks:v1';
+var STORAGE_REPORTS = 'annonces-ghana:message-reports:v1';
+var STORAGE_LOCATION = 'annonces-ghana:location:v1';
 var EXAMPLE_LABEL = 'EXAMPLE — demo data, no real seller';
 
 /* ------------------------------------------------------------------ */
@@ -477,6 +481,18 @@ var INTERNAL_PACKS = [
   { name: 'Highlight for 7 days', benefit: 'Visual highlight (gold border) on search results for 7 days.', priceLabel: 'Price to confirm' },
   { name: 'Highlight for 30 days', benefit: 'Visual highlight (gold border) on search results for 30 days.', priceLabel: 'Price to confirm' },
   { name: 'Pin + Highlight for 30 days', benefit: 'Pinned position and visual highlight together for 30 days.', priceLabel: 'Price to confirm' }
+];
+
+var INTERNAL_DURATION_PACKS = [
+  { days: 1, name: 'Internal sponsoring — 1 day', benefit: 'Pin or highlight for 1 day.', priceLabel: 'Price to confirm' },
+  { days: 3, name: 'Internal sponsoring — 3 days', benefit: 'Pin or highlight for 3 days.', priceLabel: 'Price to confirm' },
+  { days: 7, name: 'Internal sponsoring — 7 days', benefit: 'Pin or highlight for 7 days.', priceLabel: 'Price to confirm' }
+];
+
+var EXTERNAL_MODEL_PACKS = [
+  { name: 'Starter', benefit: 'External ads on Google, Chrome and Meta, targeted by region in Ghana.', priceLabel: 'Price to confirm' },
+  { name: 'Pro', benefit: 'External ads on Google, Chrome and Meta, targeted by region in Ghana. Wider reach than Starter.', priceLabel: 'Price to confirm' },
+  { name: 'Premium', benefit: 'External ads on Google, Chrome and Meta, targeted by region in Ghana. Widest reach of the model packs.', priceLabel: 'Price to confirm' }
 ];
 
 var EXTERNAL_PACKS = [
@@ -733,9 +749,121 @@ function loadSponsorRequests() {
 }
 function saveSponsorRequests(list) { saveJson(STORAGE_SPONSOR_REQUESTS, list); }
 
+
+/* ------------------------------------------------------------------ */
+/* Demo messaging + saved location (localStorage only, this browser)  */
+/* No message is sent to another phone. No seller reply is invented.  */
+/* ------------------------------------------------------------------ */
+
+function loadMessageStore() {
+  var store = loadJson(STORAGE_MESSAGES, null);
+  if (!store || typeof store !== 'object') { return { conversations: [], messages: [] }; }
+  return {
+    conversations: Array.isArray(store.conversations) ? store.conversations : [],
+    messages: Array.isArray(store.messages) ? store.messages : []
+  };
+}
+function saveMessageStore(store) { saveJson(STORAGE_MESSAGES, store); }
+
+function loadBlocks() { var l = loadJson(STORAGE_BLOCKS, []); return Array.isArray(l) ? l : []; }
+function saveBlocks(l) { saveJson(STORAGE_BLOCKS, l); }
+function isBlocked(conversationId) { return loadBlocks().indexOf(conversationId) !== -1; }
+function loadReports() { var l = loadJson(STORAGE_REPORTS, []); return Array.isArray(l) ? l : []; }
+function saveReports(l) { saveJson(STORAGE_REPORTS, l); }
+function isReported(conversationId) { return loadReports().indexOf(conversationId) !== -1; }
+
+function conversationIdFor(listingId) { return 'conv-' + listingId; }
+
+function ensureConversation(listing) {
+  var store = loadMessageStore();
+  var id = conversationIdFor(listing.id);
+  var conv = null;
+  store.conversations.forEach(function (c) { if (c.id === id) { conv = c; } });
+  if (!conv) {
+    conv = {
+      id: id, listingId: listing.id, listingTitle: listing.title,
+      listingRef: listing.ref, sellerName: listing.sellerName,
+      priceGhs: listing.priceGhs, place: placeLabel(listing),
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    };
+    store.conversations.push(conv);
+    saveMessageStore(store);
+  }
+  return conv;
+}
+
+function messagesFor(conversationId) {
+  return loadMessageStore().messages.filter(function (m) { return m.conversationId === conversationId; })
+    .sort(function (a, b) { return String(a.createdAt).localeCompare(String(b.createdAt)); });
+}
+
+function unreadDemoCount() {
+  var store = loadMessageStore();
+  var count = 0;
+  store.messages.forEach(function (m) { if (m.sender === 'seller' && !m.read) { count++; } });
+  return count;
+}
+
+function sendDemoMessage(listing, body) {
+  var text = String(body || '').trim();
+  if (!text) { return null; }
+  var conv = ensureConversation(listing);
+  var store = loadMessageStore();
+  var msg = {
+    id: 'msg-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1000),
+    conversationId: conv.id, listingId: listing.id, sender: 'me',
+    body: text.slice(0, 1000), createdAt: new Date().toISOString(), read: true
+  };
+  store.messages.push(msg);
+  store.conversations.forEach(function (c) { if (c.id === conv.id) { c.updatedAt = msg.createdAt; } });
+  saveMessageStore(store);
+  return msg;
+}
+
+function loadLocationPref() { return loadJson(STORAGE_LOCATION, null); }
+function saveLocationPref(pref) { saveJson(STORAGE_LOCATION, pref); }
+function restoreLocationPreference() {
+  if (savedUserLoc) { return; }
+  var pref = loadLocationPref();
+  if (!pref || !pref.region) { return; }
+  var c = placeCentroid(pref.region, pref.city, pref.neighbourhood);
+  if (c) {
+    savedUserLoc = { lat: c[0], lon: c[1], label: 'Saved area centre (approximate)' };
+    savedGeoMessage = 'Using your saved area centre (approximate). Distances are from neighbourhood centres.';
+  }
+}
+
+function listingsBySeller(sellerName) {
+  return allListings().filter(function (l) { return l.sellerName === sellerName && l.status === 'active'; });
+}
+
+function specChipsHtml(listing) {
+  var chips = [];
+  var attrs = attributesOf(listing);
+  attributesFor(taxonomyCategoryOf(listing)).forEach(function (a) {
+    var v = attrs[a.key];
+    if (v != null && v !== '') { chips.push(a.label + ': ' + v); }
+  });
+  if (listing.condition) { chips.push('Condition: ' + normalizeCondition(listing.condition)); }
+  if (taxonomySubcategoryOf(listing)) { chips.push(taxonomySubcategoryOf(listing)); }
+  if (chips.length === 0) { return ''; }
+  return '<div class="spec-chips" aria-label="Listing details">' + chips.map(function (c) {
+    return '<span class="spec-chip">' + escapeHtml(c) + '</span>';
+  }).join('') + '</div>';
+}
+
+function messageButton(listing) {
+  if (!listing.isDemo) {
+    return '<span class="btn btn-secondary btn-disabled" aria-disabled="true">Message — this is your listing</span>';
+  }
+  return '<a class="btn btn-secondary" href="#/messages/' + encodeURIComponent(listing.id) + '">Message seller (demo)</a>' +
+    '<p class="small">Demo messaging: messages stay in this browser only and are not sent to another phone. No reply will arrive in this demo.</p>';
+}
+
 /* ------------------------------------------------------------------ */
 /* Shared rendering helpers                                           */
 /* ------------------------------------------------------------------ */
+
 
 function regionOptions(selected) {
   var html = '<option value="">All regions</option>';
@@ -883,7 +1011,7 @@ function attrRowsHtml(listing) {
 
 function photoPlaceholder(listing, large) {
   return '<div class="photo-placeholder' + (large ? ' large' : '') + '" aria-hidden="true">' +
-    escapeHtml(taxonomyCategoryOf(listing)) + ' · No photo</div>';
+    escapeHtml(taxonomyCategoryOf(listing)) + ' · No photo — illustration only</div>';
 }
 
 function whatsappButton(listing) {
@@ -997,10 +1125,27 @@ function sortListings(list, sortKey, userLoc) {
 }
 
 function updateNavCount() {
+  if (typeof document === 'undefined') { return; }
   var el = document.getElementById('nav-count');
-  if (!el) { return; }
-  var count = activeUserListings().length;
-  el.textContent = count > 0 ? count + ' / ' + FREE_LIMIT : '';
+  if (el) {
+    var count = activeUserListings().length;
+    el.textContent = count > 0 ? count + ' / ' + FREE_LIMIT : '';
+  }
+  var unread = unreadDemoCount();
+  ['nav-msg-count', 'bottom-msg-count'].forEach(function (id) {
+    var badge = document.getElementById(id);
+    if (badge) { badge.textContent = unread > 0 ? String(unread) : ''; }
+  });
+}
+
+function updateBottomNav(route) {
+  if (typeof document === 'undefined') { return; }
+  var map = { '': 'home', 'search': 'search', 'publish': 'publish', 'messages': 'messages', 'dashboard': 'dashboard', 'my-listings': 'dashboard' };
+  var key = map[route] || '';
+  document.querySelectorAll('[data-bottom]').forEach(function (a) {
+    if (a.getAttribute('data-bottom') === key) { a.classList.add('is-active'); }
+    else { a.classList.remove('is-active'); }
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1187,8 +1332,24 @@ function renderHome(app) {
   }
 
   app.innerHTML =
-    '<h1>Buy and sell in Ghana, hand to hand</h1>' +
-    '<p class="lead">Search listings in Greater Accra, Ashanti and beyond. Contact the seller directly on WhatsApp and meet in person to collect. No cart, no delivery, no direct payment for products on this site. Distances are approximate, from a neighbourhood or city centre — never a seller\'s precise address. Popularity counts views and WhatsApp contacts only, not sales.</p>' +
+    '<section class="hero" aria-label="Find listings near you">' +
+    '<h1>Find what you want near you</h1>' +
+    '<p>Search listings in Greater Accra, Ashanti and beyond. Contact the seller directly on WhatsApp or by demo message, and meet in person to collect. No cart, no delivery, no direct payment for products on this site. Distances are approximate, from a neighbourhood or city centre — never a seller\'s precise address.</p>' +
+    '<div class="hero-search">' +
+    '<input id="hero-q" type="search" placeholder="Search a listing…" aria-label="Search listings">' +
+    '<select id="hero-region" aria-label="Location"></select>' +
+    '<a class="btn btn-secondary" href="#/search">Filters</a>' +
+    '</div>' +
+    '<div class="cat-chips" id="hero-cats" aria-label="Popular categories">' +
+    CATEGORIES.map(function (c) { return '<button class="cat-chip" type="button" data-cat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>'; }).join('') +
+    '</div>' +
+    '<div class="hero-actions">' +
+    '<button class="btn" type="button" id="hero-start">Browse listings</button>' +
+    '<button class="btn btn-ghost" type="button" id="hero-signin">Sign in</button>' +
+    '</div>' +
+    '<p class="small" id="hero-auth-note" hidden>Sign-in is not connected yet. Auth (Supabase) is not set up, so there is no account to sign into from this page. Browsing, publishing in this browser, and demo messaging still work without an account.</p>' +
+    '</section>' +
+    '<p class="lead">Popularity counts views and WhatsApp contacts only, not sales. Every demo listing is labelled EXAMPLE and has no real seller contact.</p>' +
     '<button class="btn btn-secondary filters-toggle" type="button" id="filters-toggle" aria-expanded="false" aria-controls="filters-panel">Filters</button>' +
     '<div class="search-layout">' +
     '<aside class="filters-panel" id="filters-panel">' +
@@ -1451,6 +1612,43 @@ function renderHome(app) {
     }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
   });
 
+  var heroQ = document.getElementById('hero-q');
+  var heroRegion = document.getElementById('hero-region');
+  var heroCats = document.getElementById('hero-cats');
+  if (heroQ) {
+    heroQ.value = state.filters.q || '';
+    heroQ.addEventListener('input', function () {
+      document.getElementById('f-q').value = heroQ.value;
+      applyAndDraw(true);
+    });
+  }
+  if (heroRegion) {
+    heroRegion.innerHTML = '<option value="">All Ghana</option>' + Object.keys(GEO).map(function (r) {
+      return '<option value="' + escapeHtml(r) + '"' + (state.filters.region === r ? ' selected' : '') + '>' + escapeHtml(r) + '</option>';
+    }).join('');
+    heroRegion.addEventListener('change', function () {
+      regionSel.value = heroRegion.value;
+      state.filters.city = ''; state.filters.neighbourhood = '';
+      rebuildGeo();
+      applyAndDraw(true);
+    });
+  }
+  if (heroCats) {
+    heroCats.addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('[data-cat]') : null;
+      if (!btn) { return; }
+      categorySel.value = btn.getAttribute('data-cat');
+      state.filters.subcategory = ''; state.filters.attrs = {};
+      rebuildSubAndAttrs();
+      applyAndDraw(true);
+      document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  var heroStart = document.getElementById('hero-start');
+  if (heroStart) { heroStart.addEventListener('click', function () { document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' }); }); }
+  var heroSignin = document.getElementById('hero-signin');
+  if (heroSignin) { heroSignin.addEventListener('click', function () { document.getElementById('hero-auth-note').hidden = false; }); }
+
   syncFormFromState();
   drawResults();
 }
@@ -1472,6 +1670,7 @@ function renderDetail(app, id) {
   var dist = userLoc ? listingDistanceKm(listing, userLoc) : null;
   var distHtml = dist == null ? '' : '<dt>Distance</dt><dd class="distance">≈ ' + Math.round(dist) + ' km (approximate, from neighbourhood centre)</dd>';
   var badges = '';
+  if (listing.featured || listing.pinned) { badges += '<span class="badge badge-featured">Sponsored</span> '; }
   if (listing.featured) { badges += '<span class="badge badge-featured">Featured</span> '; }
   if (listing.verifiedSeller) { badges += '<span class="badge badge-verified">Verified seller</span> '; }
   if (isPopular(listing)) { badges += '<span class="badge badge-popular">Popular</span> '; }
@@ -1486,7 +1685,7 @@ function renderDetail(app, id) {
     '<h1>' + escapeHtml(listing.title) + '</h1>' +
     (badges ? '<p>' + badges + '</p>' : '') +
     exampleNote +
-    '<div class="detail"><div>' + photoPlaceholder(listing, true) + photoNote + '</div>' +
+    '<div class="detail"><div>' + photoPlaceholder(listing, true) + '<p class="small">Photo 1 of 1 — No photo — illustration only. No image is loaded.</p>' + photoNote + specChipsHtml(listing) + '</div>' +
     '<div><p class="price">' + escapeHtml(priceText) + '</p>' +
     '<dl>' +
     '<dt>Reference</dt><dd>' + escapeHtml(listing.ref) + '</dd>' +
@@ -1502,7 +1701,9 @@ function renderDetail(app, id) {
     '</dl>' +
     '<p>' + escapeHtml(listing.description) + '</p>' +
     whatsappButton(listing) +
-    '<div class="notice notice-warn"><strong>Stay safe:</strong> meet in a public place, check the item in person, and pay only when you collect it. Never send money in advance.</div>' +
+    '<div class="card-actions">' + messageButton(listing) +
+    '<a class="btn btn-secondary" href="#/seller/' + encodeURIComponent(listing.sellerName) + '">View seller profile</a></div>' +
+    '<div class="notice notice-warn"><strong>Stay safe:</strong> meet in a public place, check the item in person, and pay only when you collect it. Never send money in advance. Never share codes, ID photos or bank details.</div>' +
     '</div></div>';
 }
 
@@ -1751,6 +1952,11 @@ function renderSponsoring(app) {
     '<div class="notice notice-warn"><strong>Coming soon — backend not connected.</strong> Sponsoring checkout is not live. No payment is taken on this page, and no pack below can be bought yet. Prices are shown as “Price to confirm” until the platform owner confirms them — no invented price is presented as final.</div>' +
     '<h2>Packs</h2><div class="table-wrap"><table><thead><tr><th>Pack</th><th>What it does</th><th>Price</th></tr></thead><tbody>' + packRows + '</tbody></table></div>' +
     '<p class="small">All pack prices: Price to confirm. Pinned demo examples on the home page are labelled as demo examples and were not paid for.</p>' +
+    '<h2>Durations from the supplied model — price to confirm, not for sale</h2>' +
+    '<p class="small">The model shows 1-day, 3-day and 7-day internal sponsoring. No price for these durations has been confirmed, so every option below is disabled and labelled “Price to confirm”. Do not treat these durations as a confirmed offer.</p>' +
+    '<div class="pack-grid">' + INTERNAL_DURATION_PACKS.map(function (p) {
+      return '<article class="card"><div class="card-body"><h3>' + escapeHtml(p.name) + '</h3><p>' + escapeHtml(p.benefit) + '</p><p class="price">Price to confirm</p><p><span class="btn btn-disabled" aria-disabled="true">Buy — not for sale yet</span></p></div></article>';
+    }).join('') + '</div>' +
     '<h2>How it will work (when connected)</h2><ol class="steps">' +
     '<li>Choose one of your listings and a pack.</li>' +
     '<li>Pay for sponsoring only, through Paystack Ghana (MTN MoMo, Telecel Cash, cards) — handled by the backend only.</li>' +
@@ -1808,9 +2014,15 @@ function renderExternalSponsoring(app) {
     '</form>' +
     '<div class="calc-result" id="calc-result" aria-live="polite"></div></div>' +
     '<h2>Ad packages</h2><div class="grid">' + packCards + '</div>' +
+    '<h2>Model packs — price to confirm, not for sale</h2>' +
+    '<p class="small">The supplied model shows Starter, Pro and Premium external packs. Their prices are not confirmed, so every option below is disabled and labelled “Price to confirm”. The only confirmed external pack is the Découverte budget of 100 GHS in the calculator above (5 GHS commission + 95 GHS ad budget). The 5% / 95% split applies to the ad budget you choose; it is not an extra charge on top of a confirmed pack price.</p>' +
+    '<div class="pack-grid">' + EXTERNAL_MODEL_PACKS.map(function (p) {
+      return '<article class="card"><div class="card-body"><h3>' + escapeHtml(p.name) + '</h3><p>' + escapeHtml(p.benefit) + '</p><p class="price">Price to confirm</p><p><span class="btn btn-disabled" aria-disabled="true">Choose pack — not for sale yet</span></p><p class="small">Visibility on Google, Chrome and Meta, targeted by region in Ghana (stub only — no campaign is created).</p></div></article>';
+    }).join('') + '</div>' +
     '<h2>Checkout (demo state)</h2>' +
     '<div class="panel"><p>When connected, sponsoring payment will be handled by the backend only, through Paystack Ghana: MTN MoMo, Telecel Cash, and cards. Sponsoring payment is separate from any product payment — products are still paid hand to hand, in person.</p>' +
     '<p><span class="btn btn-disabled" aria-disabled="true">Pay with Paystack — coming soon, backend not connected</span></p>' +
+    '<p><a class="btn btn-secondary" href="#/pay">See the payment screen structure (disabled)</a></p>' +
     '<p class="small">This frontend contains no keys and makes no claim that payments work live. The ad-launch function is a stub: choosing a budget here creates no Google or Meta campaign.</p></div>' +
     '<p><a class="btn btn-secondary" href="#/sponsoring">See internal sponsoring (pin / highlight)</a></p>';
 
@@ -1929,6 +2141,407 @@ function renderHowItWorks(app) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Search & filters screen (model screen 3 structure)                 */
+/* ------------------------------------------------------------------ */
+
+function parseHashQuery() {
+  var hash = (typeof window !== 'undefined' && window.location) ? (window.location.hash || '') : '';
+  var qIndex = hash.indexOf('?');
+  var params = {};
+  if (qIndex !== -1) {
+    var search = new URLSearchParams(hash.slice(qIndex + 1));
+    search.forEach(function (value, key) { params[key] = value; });
+  }
+  return params;
+}
+
+function renderSearch(app) {
+  var initial = parseHomeQuery();
+  app.innerHTML =
+    '<h1>Search &amp; filters</h1>' +
+    '<p class="lead">Choose a place, a category and a price range. “Apply filters” takes you to the filtered list, with the filters in the page address so the result can be shared.</p>' +
+    '<div class="cat-chips" id="s-regions" aria-label="Regions">' +
+    '<button class="cat-chip" type="button" data-region="">All regions</button>' +
+    Object.keys(GEO).map(function (r) {
+      return '<button class="cat-chip" type="button" data-region="' + escapeHtml(r) + '">' + escapeHtml(r) + '</button>';
+    }).join('') + '</div>' +
+    '<form class="stack" id="search-form">' +
+    '<div class="field"><label for="s-q">Search</label><input id="s-q" type="search" placeholder="Phone, sofa, car, apartment…"></div>' +
+    '<div class="form-row">' +
+    '<div class="field"><label for="s-category">Category</label><select id="s-category"></select></div>' +
+    '<div class="field"><label for="s-subcategory">Subcategory</label><select id="s-subcategory"></select></div>' +
+    '</div>' +
+    '<div class="form-row">' +
+    '<div class="field"><label for="s-region">Region</label><select id="s-region"></select></div>' +
+    '<div class="field"><label for="s-city">City</label><select id="s-city"></select></div>' +
+    '</div>' +
+    '<div class="field"><label for="s-neighbourhood">Neighbourhood</label><select id="s-neighbourhood"></select></div>' +
+    '<div class="form-row">' +
+    '<div class="field"><label for="s-min">Min price (GHS)</label><input id="s-min" type="number" min="0" inputmode="decimal"></div>' +
+    '<div class="field"><label for="s-max">Max price (GHS)</label><input id="s-max" type="number" min="0" inputmode="decimal"></div>' +
+    '</div>' +
+    '<div class="field"><label for="s-condition">Condition</label><select id="s-condition"><option value="">Any condition</option>' + CONDITIONS.map(function (c) {
+      return '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>';
+    }).join('') + '</select></div>' +
+    '<div class="field"><label for="s-radius">Distance</label><select id="s-radius"></select></div>' +
+    '<div class="field check-row"><input id="s-sponsored" type="checkbox"><label for="s-sponsored">Sponsored / featured listings only</label></div>' +
+    '<div class="field check-row"><input id="s-verified" type="checkbox"><label for="s-verified">Verified sellers only</label></div>' +
+    '<div><button class="btn" type="submit">Apply filters</button> <a class="btn btn-secondary" href="#/">Show all listings</a></div>' +
+    '<p class="small">Distance is approximate, from a neighbourhood or city centre — never a seller\'s precise address. “Verified sellers only” currently shows no listings: no example listing carries a Verified badge.</p>' +
+    '</form>';
+
+  var qEl = document.getElementById('s-q');
+  var categorySel = document.getElementById('s-category');
+  var subSel = document.getElementById('s-subcategory');
+  var regionSel = document.getElementById('s-region');
+  var citySel = document.getElementById('s-city');
+  var neighSel = document.getElementById('s-neighbourhood');
+  qEl.value = initial.q || '';
+  categorySel.innerHTML = categoryOptions(initial.category, true);
+  subSel.innerHTML = subcategoryOptions(initial.category, initial.subcategory, true);
+  bindGeoSelects(regionSel, citySel, neighSel, initial.region, initial.city, initial.neighbourhood);
+  document.getElementById('s-min').value = initial.minPrice || '';
+  document.getElementById('s-max').value = initial.maxPrice || '';
+  document.getElementById('s-condition').value = initial.condition || '';
+  document.getElementById('s-radius').innerHTML = selectOptions(RADIUS_OPTIONS, initial.radiusKm, null);
+  document.getElementById('s-sponsored').checked = !!initial.featuredOnly;
+  document.getElementById('s-verified').checked = !!initial.verifiedOnly;
+
+  categorySel.addEventListener('change', function () {
+    subSel.innerHTML = subcategoryOptions(categorySel.value, '', true);
+  });
+  document.getElementById('s-regions').addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-region]') : null;
+    if (!btn) { return; }
+    regionSel.value = btn.getAttribute('data-region');
+    regionSel.dispatchEvent(new Event('change'));
+  });
+
+  document.getElementById('search-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var filters = {
+      q: qEl.value, category: categorySel.value, subcategory: subSel.value,
+      minPrice: document.getElementById('s-min').value, maxPrice: document.getElementById('s-max').value,
+      condition: document.getElementById('s-condition').value, brand: initial.brand || '',
+      region: regionSel.value, city: citySel.value, neighbourhood: neighSel.value,
+      sellerType: initial.sellerType || '', verifiedOnly: document.getElementById('s-verified').checked,
+      featuredOnly: document.getElementById('s-sponsored').checked,
+      postedWithin: initial.postedWithin || '', sort: initial.sort || 'featured',
+      radiusKm: document.getElementById('s-radius').value, attrs: initial.attrs || {}
+    };
+    window.location.hash = homeQueryString(filters);
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Seller profile                                                     */
+/* ------------------------------------------------------------------ */
+
+function renderSellerProfile(app, encodedName) {
+  var name = '';
+  try { name = decodeURIComponent(encodedName || ''); } catch (e) { name = encodedName || ''; }
+  var listings = name ? listingsBySeller(name) : [];
+  if (!name || listings.length === 0) {
+    app.innerHTML = '<h1>Seller not found</h1><p>No active listings were found for that seller name in the demo data or in this browser.</p><p><a class="btn btn-secondary" href="#/">Back to search</a></p>';
+    return;
+  }
+  var isExampleLabel = name === 'Example Seller';
+  app.innerHTML =
+    '<p><a href="#/">&larr; Back to search</a></p>' +
+    '<h1>' + escapeHtml(name) + '</h1>' +
+    '<p class="lead">' + (isExampleLabel
+      ? 'Demo seller label shared by all example listings. This is not a real person, and no contact details exist behind these listings.'
+      : 'Seller profile for listings published in this browser under this display name.') + '</p>' +
+    '<p><strong>' + listings.length + ' active listing' + (listings.length === 1 ? '' : 's') + '.</strong> ' +
+    (isExampleLabel ? 'Verified: no. Example listings never carry a Verified badge.' : 'Verified: no badge is shown until a manual verification review is complete.') + '</p>' +
+    '<p><a class="btn btn-secondary" href="#/trust">About verification</a> <a class="btn btn-secondary" href="#/messages">Messages (demo)</a></p>' +
+    '<div class="grid">' + sortListings(listings).map(function (l) { return listingCard(l, savedUserLoc || null); }).join('') + '</div>';
+}
+
+/* ------------------------------------------------------------------ */
+/* Seller dashboard (model screen 6 structure, demo / local only)     */
+/* ------------------------------------------------------------------ */
+
+function renderDashboard(app) {
+  var mine = loadUserListings();
+  var activeCount = mine.filter(function (l) { return l.status === 'active'; }).length;
+  var store = loadMessageStore();
+  var requests = loadSponsorRequests();
+  var v = loadVerification();
+  var verificationText = v
+    ? 'Pending manual verification — request for “' + v.displayName + '” in ' + v.neighbourhood + ', ' + v.city + ', ' + v.region + '.'
+    : 'No verification request in this browser.';
+  app.innerHTML =
+    '<h1>Dashboard</h1>' +
+    '<p class="lead">Demo dashboard. Sign-in is not connected yet, so this page shows only what is stored in this browser. Nothing here is shared with another device.</p>' +
+    '<div class="notice notice-warn"><strong>Demo — no account.</strong> There is no signed-in seller yet. When Supabase Auth is connected, your listings, messages and payments will belong to your account. Until then, everything below is local to this browser.</div>' +
+    '<div class="stat-grid">' +
+    '<div class="stat-box"><strong>' + activeCount + ' / ' + FREE_LIMIT + '</strong><span>Free active listings</span></div>' +
+    '<div class="stat-box"><strong>' + mine.length + '</strong><span>Your listings in this browser</span></div>' +
+    '<div class="stat-box"><strong>' + store.conversations.length + '</strong><span>Demo conversations</span></div>' +
+    '<div class="stat-box"><strong>' + requests.length + '</strong><span>Demo sponsoring requests</span></div>' +
+    '</div>' +
+    '<div class="panel"><h2>Go further (Pro) — price to confirm</h2>' +
+    '<p>Publishing more than ' + FREE_LIMIT + ' active listings would need a paid plan. No plan or price is confirmed, so no upgrade is sold here.</p>' +
+    '<p><span class="btn btn-disabled" aria-disabled="true">View Pro options — price to confirm</span></p></div>' +
+    '<ul class="menu-list">' +
+    '<li><a href="#/my-listings">My listings &rsaquo;</a></li>' +
+    '<li><a href="#/external-sponsoring">My campaigns &rsaquo;</a></li>' +
+    '<li><a href="#/payments">My payments &rsaquo;</a></li>' +
+    '<li><a href="#/trust">Verification (Ghana Card, request only) &rsaquo;</a></li>' +
+    '<li><a href="#/location">Location &rsaquo;</a></li>' +
+    '</ul>' +
+    '<h2>Verification status</h2><p>' + escapeHtml(verificationText) + '</p>' +
+    '<h2>Request verification (demo, no ID photo, no ID number)</h2>' +
+    '<p class="small">This form asks only for a display name and an area. There is no field for a Ghana Card number and no photo upload, and none must ever be typed here.</p>' +
+    '<form class="stack" id="dash-verify-form">' +
+    '<div class="field"><label for="d-name">Display name *</label><input id="d-name" required maxlength="60"></div>' +
+    '<div class="form-row">' +
+    '<div class="field"><label for="d-region">Region *</label><select id="d-region" required></select></div>' +
+    '<div class="field"><label for="d-city">City *</label><select id="d-city" required></select></div>' +
+    '</div>' +
+    '<div class="field"><label for="d-neighbourhood">Neighbourhood *</label><select id="d-neighbourhood" required></select></div>' +
+    '<div class="field check-row"><input id="d-confirm" type="checkbox" required><label for="d-confirm">I confirm this is a request for manual verification only. I will not provide any Ghana Card number or ID image here.</label></div>' +
+    '<div><button class="btn" type="submit">Request verification</button></div>' +
+    '</form>' +
+    '<h2>Settings &amp; sign-out</h2>' +
+    '<p><button class="btn btn-secondary" type="button" id="dash-settings">Settings</button> <button class="btn btn-secondary" type="button" id="dash-logout">Sign out</button></p>' +
+    '<p class="small" id="dash-auth-note" hidden>Settings and sign-out are not available yet: sign-in (Supabase Auth) is not connected. Nothing is signed in from this page.</p>';
+
+  var regionSel = document.getElementById('d-region');
+  var citySel = document.getElementById('d-city');
+  var neighSel = document.getElementById('d-neighbourhood');
+  bindGeoSelects(regionSel, citySel, neighSel, '', '', '');
+  document.getElementById('dash-verify-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = document.getElementById('d-name').value.trim();
+    var neighRequired = !!(GEO[regionSel.value] && GEO[regionSel.value][citySel.value] && GEO[regionSel.value][citySel.value].length > 0);
+    if (!name || !regionSel.value || !citySel.value || (neighRequired && !neighSel.value) || !document.getElementById('d-confirm').checked) { return; }
+    saveVerification({ displayName: name, region: regionSel.value, city: citySel.value, neighbourhood: neighSel.value, status: 'Pending manual verification', createdAt: new Date().toISOString().slice(0, 10) });
+    renderDashboard(app);
+    window.scrollTo(0, 0);
+  });
+  document.getElementById('dash-settings').addEventListener('click', function () { document.getElementById('dash-auth-note').hidden = false; });
+  document.getElementById('dash-logout').addEventListener('click', function () { document.getElementById('dash-auth-note').hidden = false; });
+}
+
+/* ------------------------------------------------------------------ */
+/* Geolocation screen (model screen 11 structure, approximate only)   */
+/* ------------------------------------------------------------------ */
+
+function renderLocation(app) {
+  var pref = loadLocationPref();
+  app.innerHTML =
+    '<h1>Choose your region &amp; neighbourhood</h1>' +
+    '<p class="lead">Your choice sets the approximate centre used for distance sorting. It is a neighbourhood or city centre only — never a precise address, and no precise address is stored.</p>' +
+    (pref ? '<p class="notice notice-info">Saved area: <strong>' + escapeHtml([pref.neighbourhood, pref.city, pref.region].filter(Boolean).join(', ')) + '</strong> (approximate centre).</p>' : '<p class="notice notice-info">No area is saved yet. Distances fall back to the area selected in search, if any.</p>') +
+    '<form class="stack" id="location-form">' +
+    '<div class="form-row">' +
+    '<div class="field"><label for="l-region">Region *</label><select id="l-region" required></select></div>' +
+    '<div class="field"><label for="l-city">City *</label><select id="l-city" required></select></div>' +
+    '</div>' +
+    '<div class="field"><label for="l-neighbourhood">Neighbourhood</label><select id="l-neighbourhood"></select><span class="hint">Some cities have no neighbourhood level recorded — city only is fine.</span></div>' +
+    '<div><button class="btn" type="submit">Confirm my location</button> <button class="btn btn-secondary" type="button" id="l-clear">Clear saved area</button></div>' +
+    '<div class="field"><button class="btn btn-secondary" type="button" id="l-near-me">Near me — use my location</button><span class="hint">Uses your device location only if you allow it. Only the nearest neighbourhood / city centre is kept for distance sorting.</span></div>' +
+    '<p class="small" id="l-status" aria-live="polite"></p>' +
+    '</form>' +
+    '<p><a class="btn btn-secondary" href="#/">Back to search</a></p>';
+
+  var regionSel = document.getElementById('l-region');
+  var citySel = document.getElementById('l-city');
+  var neighSel = document.getElementById('l-neighbourhood');
+  bindGeoSelects(regionSel, citySel, neighSel, pref ? pref.region : '', pref ? pref.city : '', pref ? pref.neighbourhood : '');
+  document.getElementById('location-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!regionSel.value || !citySel.value) { return; }
+    var next = { region: regionSel.value, city: citySel.value, neighbourhood: neighSel.value || '' };
+    saveLocationPref(next);
+    var c = placeCentroid(next.region, next.city, next.neighbourhood);
+    if (c) {
+      savedUserLoc = { lat: c[0], lon: c[1], label: 'Saved area centre (approximate)' };
+      savedGeoMessage = 'Using your saved area centre (approximate).';
+    }
+    renderLocation(app);
+    window.scrollTo(0, 0);
+  });
+  document.getElementById('l-clear').addEventListener('click', function () {
+    saveJson(STORAGE_LOCATION, null);
+    savedUserLoc = null;
+    savedGeoMessage = '';
+    renderLocation(app);
+  });
+  document.getElementById('l-near-me').addEventListener('click', function () {
+    var status = document.getElementById('l-status');
+    if (!navigator.geolocation) { status.textContent = 'Geolocation is not available in this browser.'; return; }
+    status.textContent = 'Waiting for location permission…';
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      savedUserLoc = { lat: pos.coords.latitude, lon: pos.coords.longitude, label: 'Your location (approximate)' };
+      savedGeoMessage = 'Using your location (approximate). Distances are from neighbourhood centres.';
+      status.textContent = 'Location received (approximate). Distances are from neighbourhood centres. No precise address is stored.';
+    }, function () {
+      status.textContent = 'Location permission was denied or unavailable. Choose a region and city instead.';
+    }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Pay screen structure (model screen 9, DISABLED — no payment)       */
+/* ------------------------------------------------------------------ */
+
+function renderPay(app) {
+  var params = parseHashQuery();
+  var amount = Number(params.amount);
+  var amountText = Number.isFinite(amount) && amount > 0 ? formatGHS(amount) : 'No amount selected';
+  app.innerHTML =
+    '<h1>Secure payment</h1>' +
+    '<p class="lead">Payment screen structure only. Checkout is not connected, so no payment can be made from this page and no payment details are collected anywhere on this site.</p>' +
+    '<div class="notice notice-warn"><strong>Checkout not connected yet.</strong> Do not enter card or mobile-money details anywhere on this site. When Paystack is connected by the backend, payment will happen on Paystack, not in a form here.</div>' +
+    '<h2>Select a payment method</h2>' +
+    '<ul class="pay-methods">' +
+    '<li>MTN Mobile Money — disabled</li>' +
+    '<li>Telecel Cash — disabled</li>' +
+    '<li>Bank card — disabled</li>' +
+    '</ul>' +
+    '<div class="panel"><h2>Amount to pay</h2><p class="price">' + escapeHtml(amountText) + '</p>' +
+    '<p class="small">All sponsoring packs are currently “Price to confirm”, so there is no confirmed amount to pay. The confirmed external Découverte budget is 100 GHS (5 GHS commission + 95 GHS ad budget) — see the calculator on the external sponsoring page.</p>' +
+    '<p><span class="btn btn-disabled" aria-disabled="true">Pay now — disabled, checkout not connected</span></p>' +
+    '<p class="small">Payment secured by Paystack (when connected). This page never asks for card numbers, MoMo numbers or PINs.</p></div>' +
+    '<p><a class="btn btn-secondary" href="#/sponsoring">Internal sponsoring</a> <a class="btn btn-secondary" href="#/external-sponsoring">External sponsoring</a></p>';
+}
+
+/* ------------------------------------------------------------------ */
+/* Payments history (model screen 12, honest empty state)             */
+/* ------------------------------------------------------------------ */
+
+function renderPayments(app) {
+  var params = parseHashQuery();
+  var tab = params.tab === 'sponsoring' || params.tab === 'campaigns' ? params.tab : 'all';
+  var requests = loadSponsorRequests();
+  var sponsoringRows = requests.length === 0
+    ? '<p class="notice notice-info">No sponsoring requests yet. Demo requests you save on the internal sponsoring page appear here, labelled as demo requests only.</p>'
+    : '<ul class="tight">' + requests.map(function (r) {
+      return '<li><strong>Internal sponsoring (demo request)</strong> — ' + escapeHtml(r.packName) + ' for “' + escapeHtml(r.title) + '” (' + escapeHtml(r.ref) + '), ' + escapeHtml(r.createdAt) + ' — Price to confirm, no payment taken.</li>';
+    }).join('') + '</ul>';
+  var campaignsBody = '<p class="notice notice-info">No campaigns yet. External ad campaigns are a stub only: no Google or Meta campaign has been created, and no ad budget has been spent. Campaigns will appear here only after Paystack checkout is connected and a campaign is queued by the backend.</p>';
+  var body = tab === 'sponsoring' ? sponsoringRows : (tab === 'campaigns' ? campaignsBody : sponsoringRows + campaignsBody);
+  app.innerHTML =
+    '<h1>My payments</h1>' +
+    '<p class="lead">Payment history for sponsoring only. Products are paid hand to hand, in person, and never appear here.</p>' +
+    '<div class="pay-tabs" role="tablist">' +
+    '<a href="#/payments?tab=all" class="' + (tab === 'all' ? 'is-active' : '') + '">All</a>' +
+    '<a href="#/payments?tab=sponsoring" class="' + (tab === 'sponsoring' ? 'is-active' : '') + '">Sponsoring</a>' +
+    '<a href="#/payments?tab=campaigns" class="' + (tab === 'campaigns' ? 'is-active' : '') + '">Campaigns</a>' +
+    '</div>' +
+    '<div class="notice notice-warn"><strong>Demo / not connected.</strong> No real payment exists yet. When Paystack is connected, this page will read <code>sponsorship_transactions</code> from the backend — never from this browser alone.</div>' +
+    body +
+    '<p><a class="btn btn-secondary" href="#/sponsoring">Internal sponsoring</a> <a class="btn btn-secondary" href="#/external-sponsoring">External sponsoring</a></p>';
+}
+
+/* ------------------------------------------------------------------ */
+/* Instant messaging — DEMO ONLY (this browser only)                  */
+/* ------------------------------------------------------------------ */
+
+function renderMessagesList(app) {
+  var store = loadMessageStore();
+  var convs = store.conversations.slice().sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
+  var rows = convs.length === 0
+    ? '<p class="notice notice-info">No conversations yet. Open a listing and tap “Message seller (demo)” to start one. Demo messages stay in this browser only and are not sent to another phone.</p>'
+    : '<ul class="msg-list">' + convs.map(function (c) {
+      var msgs = messagesFor(c.id);
+      var last = msgs[msgs.length - 1];
+      var unread = msgs.filter(function (m) { return m.sender === 'seller' && !m.read; }).length;
+      return '<li class="msg-row"><a href="#/messages/' + encodeURIComponent(c.listingId) + '">' + escapeHtml(c.listingTitle) + '</a>' +
+        '<p class="meta">' + escapeHtml(c.sellerName) + ' · ' + escapeHtml(c.place) + ' · Ref: ' + escapeHtml(c.listingRef) + '</p>' +
+        '<p>' + (last ? escapeHtml(last.body.slice(0, 120)) : 'No messages yet.') + '</p>' +
+        '<p class="small">' + (last ? escapeHtml(last.createdAt.slice(0, 16).replace('T', ' ')) : '') +
+        (unread > 0 ? ' · ' + unread + ' unread' : '') +
+        (isBlocked(c.id) ? ' · <span class="badge">Blocked (demo)</span>' : '') +
+        (isReported(c.id) ? ' · <span class="badge">Reported (demo)</span>' : '') + '</p></li>';
+    }).join('') + '</ul>';
+  app.innerHTML =
+    '<h1>Messages</h1>' +
+    '<div class="notice notice-warn"><strong>Demo messaging — this browser only.</strong> Messages are stored in this browser only (localStorage) and are not sent to another phone. No seller reply will arrive in this demo. Real messaging needs a new Supabase project with the messages tables applied — see the migration draft <code>supabase/migrations/0003_messages.sql</code>.</div>' +
+    rows +
+    '<p><a class="btn" href="#/">Browse listings</a> <a class="btn btn-secondary" href="#/dashboard">Dashboard</a></p>';
+}
+
+function renderThread(app, listingId) {
+  var listing = findListing(listingId);
+  if (!listing) {
+    app.innerHTML = '<h1>Conversation not found</h1><p>That listing does not exist in the demo data or in this browser.</p><p><a class="btn btn-secondary" href="#/messages">Back to Messages</a></p>';
+    return;
+  }
+  var convId = conversationIdFor(listing.id);
+  var store = loadMessageStore();
+  var conv = null;
+  store.conversations.forEach(function (c) { if (c.id === convId) { conv = c; } });
+  if (!conv) {
+    conv = { id: convId, listingId: listing.id, listingTitle: listing.title, listingRef: listing.ref, sellerName: listing.sellerName, priceGhs: listing.priceGhs, place: placeLabel(listing), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  }
+  var blocked = isBlocked(convId);
+  var reported = isReported(convId);
+  var msgs = messagesFor(convId);
+  if (msgs.some(function (m) { return m.sender === 'seller' && !m.read; })) {
+    var all = loadMessageStore();
+    all.messages.forEach(function (m) { if (m.conversationId === convId && m.sender === 'seller') { m.read = true; } });
+    saveMessageStore(all);
+    msgs = messagesFor(convId);
+    updateNavCount();
+  }
+  var bubbles = msgs.length === 0
+    ? '<p class="notice notice-info">No messages yet. Write the first message below. It will stay in this browser only — the seller will not receive it in this demo.</p>'
+    : '<div class="msg-thread">' + msgs.map(function (m) {
+      return '<div class="msg-bubble' + (m.sender === 'me' ? ' mine' : '') + '">' + escapeHtml(m.body) +
+        '<span class="msg-meta">' + (m.sender === 'me' ? 'You · Sent' : escapeHtml(listing.sellerName)) + ' · ' + escapeHtml(String(m.createdAt).slice(0, 16).replace('T', ' ')) + '</span></div>';
+    }).join('') + '</div>';
+
+  app.innerHTML =
+    '<p><a href="#/messages">&larr; All messages</a> · <a href="#/listing/' + encodeURIComponent(listing.id) + '">View listing</a></p>' +
+    '<h1>' + escapeHtml(listing.title) + '</h1>' +
+    '<p class="meta">' + escapeHtml(formatGHS(listing.priceGhs)) + ' · ' + escapeHtml(placeLabel(listing)) + ' · Ref: ' + escapeHtml(listing.ref) + ' · Seller: ' + escapeHtml(listing.sellerName) + (listing.isDemo ? ' (example seller — not a real person)' : '') + '</p>' +
+    '<div class="notice notice-warn"><strong>Demo — messages stay in this browser only.</strong> Nothing you write here is sent to another phone, and no reply will arrive. Meet hand to hand, check the item in person, and pay only when you collect it. Never send money in advance. Never share codes, ID photos, Ghana Card numbers or bank details.</div>' +
+    (blocked ? '<div class="notice notice-danger"><strong>This conversation is blocked (demo, this browser only).</strong> You cannot send messages here until you unblock it.</div>' : '') +
+    (reported ? '<div class="notice notice-warn"><strong>Reported (demo, local only).</strong> This report is stored in this browser only. No moderator is notified in this demo.</div>' : '') +
+    bubbles +
+    '<form class="msg-form" id="msg-form">' +
+    '<div class="field"><label for="msg-body">Message (text only)</label><textarea id="msg-body" maxlength="1000" placeholder="Ask if it is still available, and where you can meet…" ' + (blocked ? 'disabled' : '') + '></textarea><span class="hint">Text only. No photos, no calls, no attachments in this demo.</span></div>' +
+    '<div><button class="btn" type="submit"' + (blocked ? ' disabled' : '') + '>Send (demo only)</button> ' +
+    '<button class="btn btn-secondary" type="button" id="msg-block">' + (blocked ? 'Unblock' : 'Block') + '</button> ' +
+    '<button class="btn btn-danger" type="button" id="msg-report">Report</button></div>' +
+    '<p class="small">Sending stores the message in this browser only. The WhatsApp button on the listing stays available separately for real contact, when a real seller number exists.</p>' +
+    '</form>';
+
+  document.getElementById('msg-block').addEventListener('click', function () {
+    var blocks = loadBlocks();
+    if (blocked) {
+      saveBlocks(blocks.filter(function (id) { return id !== convId; }));
+    } else {
+      if (blocks.indexOf(convId) === -1) { blocks.push(convId); saveBlocks(blocks); }
+    }
+    renderThread(app, listingId);
+  });
+  document.getElementById('msg-report').addEventListener('click', function () {
+    var reports = loadReports();
+    if (reports.indexOf(convId) === -1) { reports.push(convId); saveReports(reports); }
+    renderThread(app, listingId);
+  });
+  var form = document.getElementById('msg-form');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (isBlocked(convId)) { return; }
+    var body = document.getElementById('msg-body').value;
+    var sent = sendDemoMessage(listing, body);
+    if (!sent) { return; }
+    renderThread(app, listingId);
+  });
+}
+
+function renderMessages(app, listingId) {
+  if (listingId) { renderThread(app, listingId); }
+  else { renderMessagesList(app); }
+}
+
+/* ------------------------------------------------------------------ */
 /* Router                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1938,11 +2551,20 @@ function render() {
   var path = hash.replace(/^#\/?/, '').split('?')[0];
   var parts = path.split('/');
   var route = parts[0] || '';
+  restoreLocationPreference();
   updateNavCount();
+  updateBottomNav(route);
   if (route === '' ) { renderHome(app); }
   else if (route === 'listing' && parts[1]) { renderDetail(app, decodeURIComponent(parts[1])); }
   else if (route === 'publish') { renderPublish(app); }
   else if (route === 'my-listings') { renderMyListings(app); }
+  else if (route === 'search') { renderSearch(app); }
+  else if (route === 'messages') { renderMessages(app, parts[1] ? decodeURIComponent(parts[1]) : null); }
+  else if (route === 'seller' && parts[1]) { renderSellerProfile(app, parts[1]); }
+  else if (route === 'dashboard') { renderDashboard(app); }
+  else if (route === 'location') { renderLocation(app); }
+  else if (route === 'pay') { renderPay(app); }
+  else if (route === 'payments') { renderPayments(app); }
   else if (route === 'sponsoring') { renderSponsoring(app); }
   else if (route === 'external-sponsoring') { renderExternalSponsoring(app); }
   else if (route === 'trust') { renderTrust(app); }
