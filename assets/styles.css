@@ -121,6 +121,40 @@ p { margin: .5em 0; }
 .badge-sold { background: var(--danger-bg); border-color: #e5a49e; color: var(--danger); }
 .badge-mine { background: #eaf3ff; border-color: #a9c6ee; color: #1d4e89; }
 .badge-pending { background: var(--warn-bg); border-color: #e8cf8a; color: #6b5310; }
+.badge-popular { background: #e6f4ea; border-color: #7cb98d; color: #14532d; }
+.badge-verified { background: #eaf3ff; border-color: #5b8fd6; color: #1d4e89; }
+.badge-featured { background: #f3e8ff; border-color: #c4a6e8; color: #5b2d8e; }
+.distance { color: var(--muted); font-size: .9rem; margin: 0; }
+.popularity { margin: 0; }
+
+/* Search layout: side filters panel (desktop) + results column. */
+.search-layout { display: grid; grid-template-columns: 290px 1fr; gap: 18px; align-items: start; margin-top: 16px; }
+.filters-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+.filters-form { display: grid; gap: 12px; }
+.filters-form .form-row { grid-template-columns: 1fr 1fr; }
+#attr-filters { display: grid; gap: 12px; }
+.results-col { min-width: 0; }
+.filters-toggle { display: none; margin-top: 14px; }
+
+/* Active-filter chips: clickable to remove one filter. */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.chips:empty { display: none; }
+.chip {
+  font: inherit; font-size: .88rem; font-weight: 600; cursor: pointer;
+  background: var(--surface); color: var(--green-dark); border: 1px solid var(--green);
+  border-radius: 999px; padding: 5px 11px;
+}
+.chip:hover, .chip:focus-visible { background: var(--surface-muted); }
+.chip-clear { background: var(--surface-muted); color: var(--ink); border-color: var(--border); }
+
+#load-more-wrap { margin-top: 16px; text-align: center; }
+
+@media (max-width: 760px) {
+  .search-layout { grid-template-columns: 1fr; }
+  .filters-toggle { display: inline-block; }
+  .filters-panel { display: none; }
+  .filters-panel.is-open { display: block; }
+}
 .example-label {
   background: var(--warn-bg); border: 1px solid #e8cf8a; border-radius: 8px;
   padding: 8px 10px; font-size: .9rem; font-weight: 600; margin: 0;

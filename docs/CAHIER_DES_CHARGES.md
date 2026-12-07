@@ -34,6 +34,9 @@ La plateforme ne gagne de l'argent que sur le **sponsoring** : le vendeur paie p
 | Comptes vendeurs | Inscription / connexion (Supabase Auth). Un vendeur = une ligne `sellers` liée à son compte. |
 | Annonces gratuites | Jusqu'à **5 annonces actives** par vendeur, gratuites. Au-delà, blocage par la base de données (voir § 5.2). |
 | Recherche et filtres géo | Filtre par région, ville, quartier (`ghana_geo`), catégorie, prix, état. |
+| Filtrage détaillé | Mot-clé, catégorie + sous-catégorie, prix min/max, état, marque, attributs dynamiques propres à chaque catégorie (voir § 2.2), type de vendeur, vérifiés uniquement, mis en avant uniquement, date de publication. Filtres partageables par hash URL, pastilles actives cliquables, pagination « Load more » par 12. |
+| Proximité | Bouton « Near me » (géolocalisation avec permission explicite, repli sur le quartier sélectionné), rayons 5/10/25/50/100 km, tri par distance. Distances approximatives depuis des centroïdes de quartier/ville, jamais une adresse précise. |
+| Popularité (proxy) | Compteurs vues + contacts WhatsApp, score = vues + 5 × contacts, badge « Popular » dès 50. Ce n'est pas un nombre de ventes : le site n'a pas de checkout (voir § 2.2). |
 | Contact WhatsApp | Bouton / lien WhatsApp pré-rempli vers le numéro du vendeur, annonce par annonce. La conversation a lieu hors plateforme. |
 | Sponsoring interne | Packs payants qui mettent une annonce en avant (`is_featured`) et/ou l'épinglent (`is_pinned`) pendant la durée du pack. Prix **à confirmer** (voir § 6). |
 | Sponsoring externe | Packs payants dont 95 % du montant brut part en budget publicitaire externe (Google / Meta) et 5 % revient à la plateforme. Pack Découverte confirmé : **100 GHS**. |
@@ -41,7 +44,56 @@ La plateforme ne gagne de l'argent que sur le **sponsoring** : le vendeur paie p
 | Vérification vendeur (optionnelle) | Demande manuelle « Ghana Card » : le vendeur demande, un humain examine hors base, seule la décision est stockée. |
 | Catalogue public | Lecture publique des annonces actives uniquement. Les annonces vendues / expirées ne sont pas visibles publiquement. |
 
-### 2.2 Hors périmètre (OUT) — explicitement exclu
+### 2.2 Filtrage, proximité et popularité
+
+**Structure fonctionnelle observée publiquement (résumé, sans contenu protégé).**
+Les grands sites d'annonces présentent généralement : des facettes de
+filtres dans un panneau latéral (catégorie, prix min/max, attributs
+propres à chaque catégorie) ; des tris (plus récent, prix croissant /
+décroissant, plus populaire) ; une pagination ou un chargement
+progressif ; des badges pour les vendeurs vérifiés et les annonces
+mises en avant ; et un filtrage géographique par zone. Annonces Ghana
+reprend uniquement cette structure fonctionnelle publique — aucun
+texte, aucune image, aucun logo et aucune annonce d'un autre site
+n'est copié. Les ajouts propres au projet sont : la proximité par
+rayons avec centroïdes approximatifs, les attributs dynamiques par
+sous-catégorie, et la popularité calculée sur vues + contacts
+WhatsApp, étiquetée comme proxy et non comme ventes.
+
+**Taxonomie.** 13 catégories, chacune avec ses sous-catégories et ses
+attributs (`TAXONOMY` dans `assets/app.js`, miroir SQL dans la
+migration 0002) : Vehicles (marque, modèle, année 1990–2027,
+kilométrage, carburant, transmission, carrosserie, immatriculé),
+Property (type, chambres, salles de bain, meublé), Phones & Tablets
+(marque, modèle, stockage, RAM, SIM), Electronics, Home & Furniture
+(matériau), Fashion, Beauty & Health, Jobs (type de poste, sans
+salaire inventé), Services, Animals (race, âge, vacciné),
+Agriculture & Food, Sports & Leisure, Other (aucun attribut). Les
+attributs affichés dépendent de la catégorie / sous-catégorie
+choisie ; la marque et le modèle sont filtrables quand ils sont
+présents. Les 9 anciennes catégories sont mappées vers la nouvelle
+taxonomie dans le code (`LEGACY_CATEGORY_MAP`).
+
+**Proximité.** Les 16 régions sont couvertes, avec quartiers pour
+Accra, Tema, Kumasi, Obuasi, Takoradi et Sekondi, et villes seules
+ailleurs. Chaque annonce a pour centroïde celui de son quartier si
+connu, sinon de sa ville, sinon de la capitale régionale. Les
+coordonnées sont étiquetées APPROXIMATE partout (code, SQL, UI) :
+ce sont des centres de quartier/ville, jamais l'adresse précise d'un
+vendeur, qui n'est jamais stockée. La géolocalisation exige la
+permission explicite de l'utilisateur ; en cas de refus ou
+d'indisponibilité, un message clair s'affiche et le quartier
+sélectionné sert de repli.
+
+**Popularité.** Score = vues de la fiche + 5 × contacts WhatsApp
+(clics sur le lien), seuil « Popular » à 50, tri « Most popular
+(views + WhatsApp contacts — not sales, this site has no checkout) ».
+Les compteurs des annonces d'exemple sont des compteurs démo
+explicites (« demo counts, not real sales »). La popularité est un
+proxy de l'intérêt, pas une mesure de ventes : le site ne sait pas
+si une vente a eu lieu, puisqu'il n'y a ni panier ni checkout.
+
+### 2.3 Hors périmètre (OUT) — explicitement exclu
 
 - **Aucun panier**, aucune commande, aucun paiement d'achat en ligne.
 - **Aucune livraison / logistique** : pas de coursiers, pas de stock, pas de suivi de colis. Remise en main propre, organisée entre acheteur et vendeur.
@@ -91,16 +143,16 @@ La plateforme ne gagne de l'argent que sur le **sponsoring** : le vendeur paie p
 
 ## 4. Modèle de données
 
-Schéma complet : `supabase/migrations/0001_annonces_ghana.sql`. Résumé :
+Schéma complet : `supabase/migrations/0001_annonces_ghana.sql` puis la migration additive `supabase/migrations/0002_filtering_proximity_popularity.sql` (sous-catégories, attributs, coordonnées approximatives, compteurs de popularité, niveaux de vérification ; ne touche pas au trigger limite 5). Résumé :
 
 | Table | Rôle | Points clés |
 |---|---|---|
-| `sellers` | Profil vendeur | `user_id` (compte Auth, unique), `display_name`, `whatsapp_phone` (chiffres uniquement, 7–15 chiffres, facultatif), `region` / `city` / `neighbourhood`, `verification_status` (`unverified` / `pending` / `verified` / `rejected`), `verified_at`. |
-| `listings` | Annonces | `seller_id`, `title`, `description`, `price_ghs` (GHS, ≥ 0), `currency` = `GHS`, `category`, `region` / `city` / `neighbourhood`, `condition` (texte libre), `status` (`active` / `sold` / `expired`), `is_featured` / `featured_until`, `is_pinned` / `pin_until`. |
+| `sellers` | Profil vendeur | `user_id` (compte Auth, unique), `display_name`, `whatsapp_phone` (chiffres uniquement, 7–15 chiffres, facultatif), `region` / `city` / `neighbourhood`, `verification_status` (`unverified` / `pending` / `verified` / `rejected`), `verified_at`. Migration 0002 : `verification_level` (`none` / `phone` / `ghana_card_manual` / `phone_and_ghana_card`) et `phone_verified` (voir § 4.4). |
+| `listings` | Annonces | `seller_id`, `title`, `description`, `price_ghs` (GHS, ≥ 0), `currency` = `GHS`, `category`, `region` / `city` / `neighbourhood`, `condition` (texte libre), `status` (`active` / `sold` / `expired`), `is_featured` / `featured_until`, `is_pinned` / `pin_until`. Migration 0002 : `subcategory`, `attributes` (jsonb, défaut `{}`), `seller_type` (`private` / `business`), `verified_seller`, `latitude` / `longitude` (approximatives, centroïde quartier/ville), `view_count` / `contact_count` (≥ 0) et `popularity_score` (généré : vues + 5 × contacts, proxy, pas des ventes). |
 | `sponsorship_packs` | Packs vendables | `sponsorship_type` (`internal` / `external`), `pack_type` (unique), `price_ghs` (NULL = prix à confirmer, invendable), `duration_days`, `listing_effect` (effet interne : `featured` / `pinned` / `featured_and_pinned`), `is_active`. |
 | `sponsorship_transactions` | Paiements de packs | `seller_id`, `listing_id` (nullable), `sponsorship_type`, `pack_type`, montants (voir § 6), `paystack_reference` (unique), `paystack_fee_ghs`, `channel`, `status` (`pending` / `success` / `failed`), `ad_campaign_status`, `metadata` (JSON). Écriture réservée aux Edge Functions (service_role). |
 | `verification_requests` | Demandes de vérification | `seller_id`, `status` (`pending` / `approved` / `rejected`), `requested_at`, `reviewed_at`, `reviewer_note`. **Aucune colonne de numéro de carte, aucune colonne d'image** — un commentaire SQL l'interdit explicitement. |
-| `ghana_geo` | Référentiel géo | `region`, `city`, `neighbourhood` (`''` = pas de niveau quartier). Graines : les 16 régions du Ghana avec leur capitale, quartiers d'Accra et de Kumasi uniquement (voir § 4.3). |
+| `ghana_geo` | Référentiel géo | `region`, `city`, `neighbourhood` (`''` = pas de niveau quartier). Graines : les 16 régions du Ghana avec leur capitale, quartiers d'Accra et de Kumasi uniquement (voir § 4.3). Migration 0002 : `latitude` / `longitude` approximatives (centroïdes) et graines complétées pour les 16 régions (quartiers d'Accra, Tema, Kumasi, Obuasi, Takoradi, Sekondi ; villes seules ailleurs). |
 
 ### 4.1 Règles imposées par la base (pas seulement par le frontend)
 
@@ -122,11 +174,18 @@ En cas de contradiction entre les métadonnées et la ligne `pending`, le paieme
 
 ### 4.3 Référentiel géographique
 
-- Les **16 régions** du Ghana sont insérées avec leur capitale régionale comme ville. Aucun quartier n'a été inventé pour les autres régions : seules Accra et Kumasi ont des quartiers renseignés, avec les noms fournis dans la demande (Accra : Madina, Adenta, East Legon, Osu, Labone, Dansoman, Achimota ; Tema comme ville à part du Grand Accra ; Kumasi : Asokwa, Adum, Bantama, Ahodwo, Santasi, Tafo).
-- **Moins de lignes, mais exactes** : ce référentiel doit être vérifié avec des habitants / sources locales avant le lancement, et complété ensuite, quartier par quartier, sans inventer de noms.
+- Les **16 régions** du Ghana sont insérées avec leur capitale régionale comme ville. Quartiers renseignés : Accra (Osu, East Legon, Madina, Adenta, Cantonments, Labone, Dansoman, Achimota, Spintex, Lapaz), Tema (Tema Community 1, Tema Community 25, Sakumono, Ashaiman), Kumasi (Asokwa, Adum, Bantama, Ahodwo, Santasi, Tafo, Manhyia, Kwadaso), Obuasi (Obuasi Central, Tutuka), Takoradi (Market Circle, Anaji, Effia) et Sekondi (Sekondi Central, Ketan). Les autres villes sont insérées seules, sans quartier inventé (Cape Coast, Kasoa, Koforidua, Nkawkaw, Tamale, Yendi, Ho, Hohoe, Sunyani, Berekum, Techiman, Goaso, Damongo, Nalerigu, Bolgatanga, Wa, Dambai, Sefwi Wiawso).
+- **Moins de lignes, mais exactes** : ce référentiel doit être vérifié avec des habitants / sources locales avant le lancement, et complété ensuite, quartier par quartier, sans inventer de noms. Les coordonnées associées sont des centroïdes **approximatifs** (voir § 2.2).
 - `neighbourhood = ''` signifie « pas de niveau quartier pour cette ligne » (ex. capitale régionale seule).
 
-### 4.4 Vérification Ghana Card — garde-fous
+### 4.4 Vérification — critères en 3 niveaux
+
+- **Niveau 1 — téléphone vérifié (OTP) : NON implémenté, à venir.** Le numéro du vendeur serait vérifié par un code à usage unique. Aucun OTP n'est envoyé ni vérifié à ce stade.
+- **Niveau 2 — Ghana Card, vérification manuelle : demande uniquement.** Le vendeur demande, un humain examine la carte hors plateforme par un canal séparé, seule la décision est stockée (`verification_requests` + `verification_level = 'ghana_card_manual'`). **Aucun numéro de carte, aucune image n'est stocké** ; le statut reste « en attente » tant que l'examen n'est pas terminé.
+- **Niveau 3 — ancienneté / activité : NON implémenté.** Âge du compte et activité sur la plateforme, à définir avant toute mise en place.
+- Le filtre « vérifiés uniquement » n'affiche que les vendeurs dont la vérification a abouti. **Aucun badge « Vérifié » sur les annonces d'exemple.** « Vérifié » ne garantit pas l'article : il signale seulement qu'un vendeur a passé un contrôle manuel, et l'acheteur doit toujours rencontrer le vendeur et vérifier l'article en personne.
+
+### 4.5 Vérification Ghana Card — garde-fous
 
 - La vérification est **manuelle et optionnelle**. Un vendeur non vérifié peut publier ; le badge « vérifié » est un signal de confiance, pas une obligation au lancement.
 - **Jamais stockés** : numéro de Ghana Card, photo, scan, ou toute donnée extraite d'une pièce d'identité. Le commentaire SQL sur `verification_requests` l'interdit formellement. Si un besoin futur exigeait de conserver une preuve, il faudrait une décision explicite, un chiffrement et une base légale — ce n'est pas prévu ici.
@@ -149,6 +208,7 @@ En cas de contradiction entre les métadonnées et la ligne `pending`, le paieme
 annonces-ghana/
 ├── supabase/
 │   ├── migrations/0001_annonces_ghana.sql
+│   ├── migrations/0002_filtering_proximity_popularity.sql
 │   ├── functions/
 │   │   ├── paystack-webhook/index.ts
 │   │   └── paystack-initialize/index.ts
@@ -224,6 +284,8 @@ Au lancement, le seul revenu est la commission de 5 % sur les packs externes + 1
 | Numéros WhatsApp exposés publiquement | Spam / harcèlement des vendeurs | Numéro affiché uniquement via le lien de contact de l'annonce (pas d'annuaire de numéros), possibilité pour le vendeur de retirer / changer son numéro, signalement. |
 | Dépendance à un seul prestataire de paiement | Panne ou changement de Paystack | Code d'initialisation / webhook isolé dans deux fonctions, montants et statuts en base indépendants de Paystack ; un second prestataire exigerait un nouvel adaptateur, non prévu au lancement. |
 | Données géo inexactes | Filtres trompeurs | Référentiel minimal et vérifié (voir § 4.3), complété progressivement avec des sources locales. |
+| Géolocalisation approximative | Distance affichée fausse de plusieurs kilomètres, acheteur déçu ou déplacement inutile | Centroïdes de quartier/ville uniquement, étiquette « approximate » partout, jamais d'adresse précise stockée, permission explicite, repli sur le quartier sélectionné, message clair en cas de refus. Ne jamais présenter une distance comme exacte. |
+| Popularité lue comme des ventes | Confiance trompée (« article le plus vendu ») alors qu'aucune vente n'est mesurée | Libellé exact partout : vues + contacts WhatsApp, « not sales, this site has no checkout », compteurs démo étiquetés, jamais le mot « ventes » pour la popularité. |
 
 ---
 

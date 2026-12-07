@@ -8,6 +8,11 @@
 /* ------------------------------------------------------------------ */
 /* Geography: Region > City > Neighbourhood (real place names only)   */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* Geography: Region > City > Neighbourhood (real place names only)   */
+/* An empty neighbourhood list means "city only, no neighbourhood    */
+/* level recorded" for that city. Never invent a neighbourhood name.  */
+/* ------------------------------------------------------------------ */
 var GEO = {
   'Greater Accra': {
     'Accra': ['Osu', 'East Legon', 'Madina', 'Adenta', 'Cantonments', 'Labone', 'Dansoman', 'Achimota', 'Spintex', 'Lapaz'],
@@ -22,29 +27,246 @@ var GEO = {
     'Sekondi': ['Sekondi Central', 'Ketan']
   },
   'Central': {
-    'Cape Coast': ['Cape Coast Central', 'Abura', 'Pedu'],
-    'Kasoa': ['Kasoa Central', 'Iron City']
+    'Cape Coast': [],
+    'Kasoa': []
   },
   'Eastern': {
-    'Koforidua': ['Koforidua Central', 'Gallaway', 'Suhum Road'],
-    'Nkawkaw': ['Nkawkaw Central']
+    'Koforidua': [],
+    'Nkawkaw': []
   },
   'Northern': {
-    'Tamale': ['Tamale Central', 'Lamashegu', 'Sagnarigu'],
-    'Yendi': ['Yendi Central']
+    'Tamale': [],
+    'Yendi': []
   },
   'Volta': {
-    'Ho': ['Ho Central', 'Fiave'],
-    'Hohoe': ['Hohoe Central']
+    'Ho': [],
+    'Hohoe': []
   },
   'Bono': {
-    'Sunyani': ['Sunyani Central', 'Penkwase'],
-    'Berekum': ['Berekum Central']
+    'Sunyani': [],
+    'Berekum': []
+  },
+  'Bono East': { 'Techiman': [] },
+  'Ahafo': { 'Goaso': [] },
+  'Savannah': { 'Damongo': [] },
+  'North East': { 'Nalerigu': [] },
+  'Upper East': { 'Bolgatanga': [] },
+  'Upper West': { 'Wa': [] },
+  'Oti': { 'Dambai': [] },
+  'Western North': { 'Sefwi Wiawso': [] }
+};
+
+/* Regional capitals, used as the fallback centroid for a region. */
+var REGION_CAPITALS = {
+  'Greater Accra': 'Accra', 'Ashanti': 'Kumasi', 'Western': 'Takoradi',
+  'Central': 'Cape Coast', 'Eastern': 'Koforidua', 'Northern': 'Tamale',
+  'Volta': 'Ho', 'Bono': 'Sunyani', 'Bono East': 'Techiman',
+  'Ahafo': 'Goaso', 'Savannah': 'Damongo', 'North East': 'Nalerigu',
+  'Upper East': 'Bolgatanga', 'Upper West': 'Wa', 'Oti': 'Dambai',
+  'Western North': 'Sefwi Wiawso'
+};
+
+/* APPROXIMATE centroids (latitude, longitude) for neighbourhood /
+   city centres only. Never a seller's precise address. A listing's
+   centroid is its neighbourhood centre when known, otherwise its
+   city centre, otherwise its regional capital centre. */
+var CENTROIDS = {
+  'Accra': [5.604, -0.187], 'Osu': [5.555, -0.178], 'East Legon': [5.635, -0.153],
+  'Madina': [5.683, -0.166], 'Adenta': [5.704, -0.164], 'Cantonments': [5.585, -0.176],
+  'Labone': [5.571, -0.171], 'Dansoman': [5.540, -0.240], 'Achimota': [5.615, -0.227],
+  'Spintex': [5.627, -0.090], 'Lapaz': [5.598, -0.233], 'Tema': [5.669, -0.016],
+  'Sakumono': [5.625, -0.030], 'Ashaiman': [5.691, -0.035],
+  'Kumasi': [6.688, -1.624], 'Asokwa': [6.670, -1.610], 'Adum': [6.690, -1.620],
+  'Bantama': [6.700, -1.630], 'Ahodwo': [6.660, -1.600], 'Santasi': [6.660, -1.650],
+  'Tafo': [6.710, -1.610], 'Manhyia': [6.700, -1.610], 'Kwadaso': [6.690, -1.660],
+  'Obuasi': [6.200, -1.680], 'Takoradi': [4.900, -1.760], 'Sekondi': [4.940, -1.710],
+  'Cape Coast': [5.100, -1.250], 'Kasoa': [5.530, -0.420], 'Koforidua': [6.090, -0.260],
+  'Tamale': [9.400, -0.840], 'Ho': [6.600, 0.470], 'Sunyani': [7.340, -2.330],
+  'Techiman': [7.590, -1.940], 'Goaso': [6.800, -2.520], 'Damongo': [9.080, -1.820],
+  'Nalerigu': [10.350, -0.370], 'Bolgatanga': [10.790, -0.850], 'Wa': [10.060, -2.510],
+  'Dambai': [8.070, 0.180], 'Sefwi Wiawso': [6.210, -2.490]
+};
+
+/* ------------------------------------------------------------------ */
+/* Taxonomy: category > subcategories + dynamic attributes.          */
+/* An attribute is {key, label, type: 'select'|'number'|'text',      */
+/* options?}. Number attributes are filtered as a min/max range.     */
+/* ------------------------------------------------------------------ */
+function attr(key, label, type, options) {
+  var a = { key: key, label: label, type: type };
+  if (options) { a.options = options; }
+  return a;
+}
+
+var TAXONOMY = {
+  'Vehicles': {
+    subcategories: ['Cars', 'Motorcycles & Scooters', 'Trucks & Commercial Vehicles', 'Buses & Microbuses', 'Vehicle Parts & Accessories', 'Boats & Watercraft'],
+    attributes: [
+      attr('brand', 'Make / Brand', 'select', ['Toyota', 'Honda', 'Hyundai', 'Kia', 'Nissan', 'Mercedes-Benz', 'BMW', 'Ford', 'Suzuki', 'Yamaha', 'Other']),
+      attr('model', 'Model', 'text'),
+      attr('year', 'Year', 'number'),
+      attr('mileage', 'Mileage (km)', 'number'),
+      attr('fuel', 'Fuel', 'select', ['Petrol', 'Diesel', 'Hybrid', 'Electric']),
+      attr('transmission', 'Transmission', 'select', ['Automatic', 'Manual', 'CVT']),
+      attr('body', 'Body type', 'select', ['Sedan', 'SUV', 'Hatchback', 'Pickup', 'Van', 'Other']),
+      attr('registered', 'Registered', 'select', ['Yes', 'No'])
+    ]
+  },
+  'Property': {
+    subcategories: ['Houses', 'Apartments & Flats', 'Land', 'Commercial Property', 'Rooms & Shared', 'Shops & Offices'],
+    attributes: [
+      attr('propertyType', 'Property type', 'text'),
+      attr('bedrooms', 'Bedrooms', 'select', ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '10+']),
+      attr('bathrooms', 'Bathrooms', 'select', ['0', '1', '2', '3', '4', '5', '6', '6+']),
+      attr('furnished', 'Furnished', 'select', ['Furnished', 'Unfurnished', 'Partly furnished'])
+    ]
+  },
+  'Phones & Tablets': {
+    subcategories: ['Mobile Phones', 'Tablets', 'Phone Accessories', 'Smart Watches'],
+    attributes: [
+      attr('brand', 'Brand', 'select', ['Samsung', 'Apple', 'Tecno', 'Infinix', 'Itel', 'Xiaomi', 'Huawei', 'Nokia', 'Google', 'Other']),
+      attr('model', 'Model', 'text'),
+      attr('storage', 'Storage', 'select', ['32 GB', '64 GB', '128 GB', '256 GB', '512 GB']),
+      attr('ram', 'RAM', 'select', ['2 GB', '4 GB', '6 GB', '8 GB', '12 GB']),
+      attr('sim', 'SIM', 'select', ['Single', 'Dual', 'eSIM'])
+    ]
+  },
+  'Electronics': {
+    subcategories: ['Laptops & Computers', 'TVs & Audio', 'Cameras', 'Home Appliances', 'Gaming', 'Other Electronics'],
+    attributes: [
+      attr('brand', 'Brand', 'select', ['Dell', 'HP', 'Lenovo', 'Apple', 'Samsung', 'LG', 'Sony', 'Other']),
+      attr('storage', 'Storage', 'select', ['32 GB', '64 GB', '128 GB', '256 GB', '512 GB']),
+      attr('ram', 'RAM', 'select', ['2 GB', '4 GB', '6 GB', '8 GB', '12 GB']),
+      attr('type', 'Type', 'text')
+    ]
+  },
+  'Home & Furniture': {
+    subcategories: ['Sofas & Chairs', 'Beds & Bedroom', 'Tables & Desks', 'Wardrobes & Storage', 'Kitchen & Dining', 'Home Decor'],
+    attributes: [attr('material', 'Material', 'select', ['Wood', 'Fabric', 'Leather', 'Metal', 'Plastic', 'Other'])]
+  },
+  'Fashion': {
+    subcategories: ["Men's Clothing", "Women's Clothing", 'Shoes', 'Bags & Luggage', 'Watches & Jewellery'],
+    attributes: [
+      attr('size', 'Size', 'text'),
+      attr('gender', 'Gender', 'select', ['Men', 'Women', 'Unisex', 'Kids']),
+      attr('brand', 'Brand', 'text')
+    ]
+  },
+  'Beauty & Health': {
+    subcategories: ['Beauty Products', 'Hair', 'Health & Fitness', 'Perfumes'],
+    attributes: [attr('brand', 'Brand', 'text')]
+  },
+  'Jobs': {
+    subcategories: ['Job Offers', 'CVs / Job Seekers'],
+    attributes: [
+      attr('jobType', 'Job type', 'select', ['Full-time', 'Part-time', 'Contract', 'Remote', 'Internship']),
+      attr('employment', 'Employment details', 'text')
+    ]
+  },
+  'Services': {
+    subcategories: ['Home Services', 'Transport & Logistics', 'Tutoring & Lessons', 'Beauty Services', 'Events', 'Other Services'],
+    attributes: [attr('serviceType', 'Service type', 'text')]
+  },
+  'Animals': {
+    subcategories: ['Dogs', 'Cats', 'Birds', 'Fish', 'Livestock & Poultry', 'Pet Supplies'],
+    attributes: [
+      attr('breed', 'Breed', 'text'),
+      attr('ageMonths', 'Age (months)', 'number'),
+      attr('vaccinated', 'Vaccinated', 'select', ['Yes', 'No', 'Unknown'])
+    ]
+  },
+  'Agriculture & Food': {
+    subcategories: ['Farm Produce', 'Farm Equipment', 'Processed Food'],
+    attributes: [attr('quantityUnit', 'Quantity / unit', 'text')]
+  },
+  'Sports & Leisure': {
+    subcategories: ['Sports Equipment', 'Musical Instruments', 'Books & Education', 'Toys & Games', 'Baby & Kids'],
+    attributes: [attr('ageGroup', 'Age group', 'text')]
+  },
+  'Other': {
+    subcategories: ['Other Items'],
+    attributes: []
   }
 };
 
-var CATEGORIES = ['Phones', 'Cars', 'Furniture', 'Fashion', 'Electronics', 'Property', 'Jobs & Services', 'Animals', 'Other'];
-var CONDITIONS = ['New', 'Like new', 'Good', 'Fair', 'For parts / repair', 'Service (no condition)'];
+var CATEGORIES = Object.keys(TAXONOMY);
+
+/* Mapping of the 9 former category names to the new taxonomy. */
+var LEGACY_CATEGORY_MAP = {
+  'Phones': { category: 'Phones & Tablets', subcategory: 'Mobile Phones' },
+  'Cars': { category: 'Vehicles', subcategory: 'Cars' },
+  'Furniture': { category: 'Home & Furniture', subcategory: 'Sofas & Chairs' },
+  'Fashion': { category: 'Fashion', subcategory: "Men's Clothing" },
+  'Electronics': { category: 'Electronics', subcategory: 'Other Electronics' },
+  'Property': { category: 'Property', subcategory: 'Apartments & Flats' },
+  'Jobs & Services': { category: 'Services', subcategory: 'Other Services' },
+  'Animals': { category: 'Animals', subcategory: 'Dogs' },
+  'Other': { category: 'Other', subcategory: 'Other Items' }
+};
+
+function taxonomyCategoryOf(listing) {
+  if (!listing) { return ''; }
+  if (listing.category && TAXONOMY[listing.category]) { return listing.category; }
+  var mapped = LEGACY_CATEGORY_MAP[listing.category];
+  return mapped ? mapped.category : (listing.category || '');
+}
+
+function taxonomySubcategoryOf(listing) {
+  if (!listing) { return ''; }
+  var cat = taxonomyCategoryOf(listing);
+  if (listing.subcategory && TAXONOMY[cat] && TAXONOMY[cat].subcategories.indexOf(listing.subcategory) !== -1) {
+    return listing.subcategory;
+  }
+  var mapped = LEGACY_CATEGORY_MAP[listing.category];
+  if (mapped && mapped.category === cat) { return mapped.subcategory; }
+  return listing.subcategory || '';
+}
+
+function attributesOf(listing) {
+  return (listing && listing.attrs && typeof listing.attrs === 'object') ? listing.attrs : {};
+}
+
+function attrValue(listing, key) {
+  var v = attributesOf(listing)[key];
+  return v == null ? '' : v;
+}
+
+function subcategoriesOf(category) {
+  return category && TAXONOMY[category] ? TAXONOMY[category].subcategories : [];
+}
+
+function attributesFor(category) {
+  return category && TAXONOMY[category] ? TAXONOMY[category].attributes : [];
+}
+
+var CONDITIONS = ['New', 'Like new', 'Good', 'Fair', 'For parts/repair', 'Foreign Used', 'Local Used', 'Service'];
+var SELLER_TYPES = ['Private', 'Business'];
+var POSTED_WITHIN_OPTIONS = [
+  { value: '', label: 'Any time' },
+  { value: 'today', label: 'Today' },
+  { value: '7', label: 'Last 7 days' },
+  { value: '30', label: 'Last 30 days' }
+];
+var SORT_OPTIONS = [
+  { value: 'featured', label: 'Featured first' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'priceAsc', label: 'Price low to high' },
+  { value: 'priceDesc', label: 'Price high to low' },
+  { value: 'nearest', label: 'Nearest' },
+  { value: 'mostViewed', label: 'Most viewed' },
+  { value: 'mostContacted', label: 'Most contacted' },
+  { value: 'mostPopular', label: 'Most popular (views + WhatsApp contacts — not sales, this site has no checkout)' }
+];
+var RADIUS_OPTIONS = [
+  { value: '', label: 'All Ghana' },
+  { value: '5', label: 'Within 5 km' },
+  { value: '10', label: 'Within 10 km' },
+  { value: '25', label: 'Within 25 km' },
+  { value: '50', label: 'Within 50 km' },
+  { value: '100', label: 'Within 100 km' }
+];
+var POPULARITY_THRESHOLD = 50;
+var PAGE_SIZE = 12;
 var FREE_LIMIT = 5;
 var STORAGE_LISTINGS = 'annonces-ghana:my-listings:v1';
 var STORAGE_VERIFICATION = 'annonces-ghana:verification:v1';
@@ -56,76 +278,196 @@ var EXAMPLE_LABEL = 'EXAMPLE — demo data, no real seller';
 /* ------------------------------------------------------------------ */
 var DEMO_LISTINGS = [
   {
-    id: 'demo-1', ref: 'AG-DEMO01', title: 'Smartphone, 128 GB storage, good battery',
-    priceGhs: 2850, priceNote: '', category: 'Phones', condition: 'Good',
+    id: 'demo-1', ref: 'AG-DEMO01', title: 'Toyota Corolla saloon car, automatic (example)',
+    priceGhs: 85000, priceNote: '', category: 'Vehicles', subcategory: 'Cars', attrs: { brand: 'Toyota', model: 'Corolla', year: 2018, mileage: 68000, fuel: 'Petrol', transmission: 'Automatic', body: 'Sedan', registered: 'Yes' }, condition: 'Local Used',
     region: 'Greater Accra', city: 'Accra', neighbourhood: 'East Legon',
-    description: 'Example phone listing for layout and filter demonstration only. Screen, battery and storage are described as examples, not as a real item for sale.',
-    sellerName: 'Example Seller', phone: null, pinned: true, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
-  },
-  {
-    id: 'demo-2', ref: 'AG-DEMO02', title: 'Family saloon car, automatic, well maintained (example)',
-    priceGhs: 85000, priceNote: '', category: 'Cars', condition: 'Good',
-    region: 'Ashanti', city: 'Kumasi', neighbourhood: 'Asokwa',
     description: 'Example car listing for demonstration only. No real vehicle, owner or viewing arrangement exists behind this listing.',
-    sellerName: 'Example Seller', phone: null, pinned: false, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: true, featured: true, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 180, contactCount: 22, createdAt: '2026-12-07T09:00:00.000Z'
   },
   {
-    id: 'demo-3', ref: 'AG-DEMO03', title: 'Three-seater fabric sofa',
-    priceGhs: 1200, priceNote: '', category: 'Furniture', condition: 'Like new',
-    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Madina',
-    description: 'Example furniture listing for demonstration only. Dimensions and condition are illustrative and no real sofa is offered.',
-    sellerName: 'Example Seller', phone: null, pinned: true, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
+    id: 'demo-2', ref: 'AG-DEMO02', title: 'Motorcycle, 125 cc, low mileage (example)',
+    priceGhs: 9500, priceNote: '', category: 'Vehicles', subcategory: 'Motorcycles & Scooters', attrs: { brand: 'Yamaha', model: 'Example model', year: 2022, mileage: 12000, fuel: 'Petrol', transmission: 'Manual', body: 'Other', registered: 'Yes' }, condition: 'Foreign Used',
+    region: 'Ashanti', city: 'Kumasi', neighbourhood: 'Asokwa',
+    description: 'Example motorcycle listing for demonstration only. No real motorcycle or owner exists behind this listing.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 90, contactCount: 9, createdAt: '2026-12-05T10:00:00.000Z'
   },
   {
-    id: 'demo-4', ref: 'AG-DEMO04', title: 'Men\'s tailored shirt and trousers set',
-    priceGhs: 180, priceNote: '', category: 'Fashion', condition: 'New',
-    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Osu',
-    description: 'Example fashion listing for demonstration only. Sizes and fabric are illustrative and no real clothing is offered.',
-    sellerName: 'Example Seller', phone: null, pinned: false, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
-  },
-  {
-    id: 'demo-5', ref: 'AG-DEMO05', title: 'Smart television, large screen',
-    priceGhs: 2100, priceNote: '', category: 'Electronics', condition: 'Good',
-    region: 'Ashanti', city: 'Kumasi', neighbourhood: 'Adum',
-    description: 'Example electronics listing for demonstration only. Screen size and features are illustrative and no real television is offered.',
-    sellerName: 'Example Seller', phone: null, pinned: false, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
-  },
-  {
-    id: 'demo-6', ref: 'AG-DEMO06', title: 'Two-bedroom apartment, gated compound (example)',
-    priceGhs: 3500, priceNote: 'per month', category: 'Property', condition: 'Service (no condition)',
+    id: 'demo-3', ref: 'AG-DEMO03', title: 'Two-bedroom apartment, gated compound (example)',
+    priceGhs: 3500, priceNote: 'per month', category: 'Property', subcategory: 'Apartments & Flats', attrs: { propertyType: 'Apartment', bedrooms: '2', bathrooms: '2', furnished: 'Furnished' }, condition: 'Service',
     region: 'Greater Accra', city: 'Accra', neighbourhood: 'East Legon',
     description: 'Example property listing for demonstration only. No real apartment, landlord or viewing exists behind this listing. Always view a property in person before paying anything.',
-    sellerName: 'Example Seller', phone: null, pinned: false, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: true, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 140, contactCount: 18, createdAt: '2026-12-06T11:00:00.000Z'
   },
   {
-    id: 'demo-7', ref: 'AG-DEMO07', title: 'Plumbing repairs and installations',
-    priceGhs: 150, priceNote: 'starting price', category: 'Jobs & Services', condition: 'Service (no condition)',
+    id: 'demo-4', ref: 'AG-DEMO04', title: 'Four-bedroom house with compound (example)',
+    priceGhs: 420000, priceNote: '', category: 'Property', subcategory: 'Houses', attrs: { propertyType: 'House', bedrooms: '4', bathrooms: '3', furnished: 'Unfurnished' }, condition: 'New',
+    region: 'Ashanti', city: 'Kumasi', neighbourhood: 'Kwadaso',
+    description: 'Example house listing for demonstration only. No real house or owner exists behind this listing.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 55, contactCount: 4, createdAt: '2026-11-28T10:00:00.000Z'
+  },
+  {
+    id: 'demo-5', ref: 'AG-DEMO05', title: 'Smartphone, 128 GB storage, good battery (example)',
+    priceGhs: 2850, priceNote: '', category: 'Phones & Tablets', subcategory: 'Mobile Phones', attrs: { brand: 'Samsung', model: 'Example model', storage: '128 GB', ram: '8 GB', sim: 'Dual' }, condition: 'Good',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Madina',
+    description: 'Example phone listing for layout and filter demonstration only. Screen, battery and storage are described as examples, not as a real item for sale.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: true, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 210, contactCount: 26, createdAt: '2026-12-07T08:00:00.000Z'
+  },
+  {
+    id: 'demo-6', ref: 'AG-DEMO06', title: 'Tablet, 256 GB, with case (example)',
+    priceGhs: 3200, priceNote: '', category: 'Phones & Tablets', subcategory: 'Tablets', attrs: { brand: 'Apple', model: 'Example model', storage: '256 GB', ram: '8 GB', sim: 'eSIM' }, condition: 'Like new',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Osu',
+    description: 'Example tablet listing for demonstration only. No real tablet is offered.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 80, contactCount: 5, createdAt: '2026-12-03T10:00:00.000Z'
+  },
+  {
+    id: 'demo-7', ref: 'AG-DEMO07', title: 'Laptop, 512 GB storage, 8 GB RAM (example)',
+    priceGhs: 3400, priceNote: '', category: 'Electronics', subcategory: 'Laptops & Computers', attrs: { brand: 'Dell', storage: '512 GB', ram: '8 GB', type: 'Laptop' }, condition: 'Like new',
+    region: 'Ashanti', city: 'Kumasi', neighbourhood: 'Adum',
+    description: 'Example laptop listing for demonstration only. No real laptop is offered.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: true, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 120, contactCount: 11, createdAt: '2026-12-01T10:00:00.000Z'
+  },
+  {
+    id: 'demo-8', ref: 'AG-DEMO08', title: 'Smart television, large screen (example)',
+    priceGhs: 2100, priceNote: '', category: 'Electronics', subcategory: 'TVs & Audio', attrs: { brand: 'Samsung', type: 'TV' }, condition: 'Good',
+    region: 'Western', city: 'Takoradi', neighbourhood: 'Market Circle',
+    description: 'Example electronics listing for demonstration only. Screen size and features are illustrative and no real television is offered.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 60, contactCount: 4, createdAt: '2026-11-22T10:00:00.000Z'
+  },
+  {
+    id: 'demo-9', ref: 'AG-DEMO09', title: 'Three-seater fabric sofa (example)',
+    priceGhs: 1200, priceNote: '', category: 'Home & Furniture', subcategory: 'Sofas & Chairs', attrs: { material: 'Fabric' }, condition: 'Like new',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Madina',
+    description: 'Example furniture listing for demonstration only. Dimensions and condition are illustrative and no real sofa is offered.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: true, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 45, contactCount: 3, createdAt: '2026-11-20T10:00:00.000Z'
+  },
+  {
+    id: 'demo-10', ref: 'AG-DEMO10', title: 'Wooden double bed frame (example)',
+    priceGhs: 950, priceNote: '', category: 'Home & Furniture', subcategory: 'Beds & Bedroom', attrs: { material: 'Wood' }, condition: 'New',
+    region: 'Central', city: 'Cape Coast', neighbourhood: '',
+    description: 'Example bed listing for demonstration only, in Cape Coast (city only, no neighbourhood level recorded). No real bed is offered.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 30, contactCount: 2, createdAt: '2026-11-15T10:00:00.000Z'
+  },
+  {
+    id: 'demo-11', ref: 'AG-DEMO11', title: "Men's shoes, size 42 (example)",
+    priceGhs: 320, priceNote: '', category: 'Fashion', subcategory: 'Shoes', attrs: { size: '42', gender: 'Men', brand: 'Unbranded (example)' }, condition: 'New',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'East Legon',
+    description: 'Example fashion listing for demonstration only. Size and condition are illustrative and no real shoes are offered.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 40, contactCount: 3, createdAt: '2026-12-04T10:00:00.000Z'
+  },
+  {
+    id: 'demo-12', ref: 'AG-DEMO12', title: "Women's dress, size M (example)",
+    priceGhs: 180, priceNote: '', category: 'Fashion', subcategory: "Women's Clothing", attrs: { size: 'M', gender: 'Women', brand: 'Unbranded (example)' }, condition: 'New',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Osu',
+    description: 'Example fashion listing for demonstration only. Sizes and fabric are illustrative and no real clothing is offered.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 35, contactCount: 2, createdAt: '2026-11-18T10:00:00.000Z'
+  },
+  {
+    id: 'demo-13', ref: 'AG-DEMO13', title: 'Perfume, 50 ml bottle (example)',
+    priceGhs: 240, priceNote: '', category: 'Beauty & Health', subcategory: 'Perfumes', attrs: { brand: 'Example brand' }, condition: 'New',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Spintex',
+    description: 'Example beauty listing for demonstration only. No real perfume is offered.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 25, contactCount: 1, createdAt: '2026-11-12T10:00:00.000Z'
+  },
+  {
+    id: 'demo-14', ref: 'AG-DEMO14', title: 'Office assistant job offer (example, no salary stated)',
+    priceGhs: 0, priceNote: 'no salary stated', category: 'Jobs', subcategory: 'Job Offers', attrs: { jobType: 'Full-time', employment: 'Office role in Accra (example)' }, condition: 'Service',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Cantonments',
+    description: 'Example job listing for demonstration only. No salary is stated and no real job is offered. Never pay anyone to get a job.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 150, contactCount: 12, createdAt: '2026-12-06T09:00:00.000Z'
+  },
+  {
+    id: 'demo-15', ref: 'AG-DEMO15', title: 'Plumbing repairs and installations (example)',
+    priceGhs: 150, priceNote: 'starting price', category: 'Services', subcategory: 'Home Services', attrs: { serviceType: 'Plumbing' }, condition: 'Service',
     region: 'Ashanti', city: 'Kumasi', neighbourhood: 'Bantama',
     description: 'Example service listing for demonstration only. No real tradesperson is behind this listing. Agree the job and price in person before work starts.',
-    sellerName: 'Example Seller', phone: null, pinned: false, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 70, contactCount: 6, createdAt: '2026-12-02T10:00:00.000Z'
   },
   {
-    id: 'demo-8', ref: 'AG-DEMO08', title: 'Healthy puppies, vaccinated (example)',
-    priceGhs: 900, priceNote: '', category: 'Animals', condition: 'New',
+    id: 'demo-16', ref: 'AG-DEMO16', title: 'Maths tutoring for secondary school (example)',
+    priceGhs: 80, priceNote: 'per hour', category: 'Services', subcategory: 'Tutoring & Lessons', attrs: { serviceType: 'Tutoring' }, condition: 'Service',
+    region: 'Ashanti', city: 'Kumasi', neighbourhood: 'Santasi',
+    description: 'Example tutoring listing for demonstration only. No real tutor is behind this listing.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 48, contactCount: 4, createdAt: '2026-11-25T10:00:00.000Z'
+  },
+  {
+    id: 'demo-17', ref: 'AG-DEMO17', title: 'Healthy puppies, vaccinated (example)',
+    priceGhs: 900, priceNote: '', category: 'Animals', subcategory: 'Dogs', attrs: { breed: 'Local breed (example)', ageMonths: 3, vaccinated: 'Yes' }, condition: 'Good',
     region: 'Greater Accra', city: 'Accra', neighbourhood: 'Adenta',
     description: 'Example animal listing for demonstration only. No real animals are offered. Always see an animal in person and check its health records before agreeing anything.',
-    sellerName: 'Example Seller', phone: null, pinned: false, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: true, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 110, contactCount: 8, createdAt: '2026-12-05T09:00:00.000Z'
   },
   {
-    id: 'demo-9', ref: 'AG-DEMO09', title: 'Front-load washing machine',
-    priceGhs: 1750, priceNote: '', category: 'Electronics', condition: 'Like new',
+    id: 'demo-18', ref: 'AG-DEMO18', title: 'Goats for sale, farm stock (example)',
+    priceGhs: 450, priceNote: 'each', category: 'Animals', subcategory: 'Livestock & Poultry', attrs: { breed: 'Local breed (example)', ageMonths: 8, vaccinated: 'Unknown' }, condition: 'Good',
+    region: 'Northern', city: 'Tamale', neighbourhood: '',
+    description: 'Example livestock listing for demonstration only, in Tamale (city only). No real animals are offered.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 38, contactCount: 2, createdAt: '2026-11-19T10:00:00.000Z'
+  },
+  {
+    id: 'demo-19', ref: 'AG-DEMO19', title: 'Maize, bagged farm produce (example)',
+    priceGhs: 600, priceNote: 'per bag', category: 'Agriculture & Food', subcategory: 'Farm Produce', attrs: { quantityUnit: 'Bag (example)' }, condition: 'Good',
+    region: 'Volta', city: 'Ho', neighbourhood: '',
+    description: 'Example farm produce listing for demonstration only, in Ho (city only). No real produce is offered.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 28, contactCount: 1, createdAt: '2026-11-16T10:00:00.000Z'
+  },
+  {
+    id: 'demo-20', ref: 'AG-DEMO20', title: 'Farm water pump (example)',
+    priceGhs: 2800, priceNote: '', category: 'Agriculture & Food', subcategory: 'Farm Equipment', attrs: { quantityUnit: '1 unit' }, condition: 'Foreign Used',
+    region: 'Bono', city: 'Sunyani', neighbourhood: '',
+    description: 'Example farm equipment listing for demonstration only, in Sunyani (city only). No real equipment is offered.',
+    sellerName: 'Example Seller', sellerType: 'business', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 33, contactCount: 2, createdAt: '2026-11-10T10:00:00.000Z'
+  },
+  {
+    id: 'demo-21', ref: 'AG-DEMO21', title: 'Acoustic guitar for beginners (example)',
+    priceGhs: 1100, priceNote: '', category: 'Sports & Leisure', subcategory: 'Musical Instruments', attrs: { ageGroup: 'Adults' }, condition: 'Good',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Labone',
+    description: 'Example instrument listing for demonstration only. No real instrument is offered.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 42, contactCount: 3, createdAt: '2026-11-21T10:00:00.000Z'
+  },
+  {
+    id: 'demo-22', ref: 'AG-DEMO22', title: 'Children story books, set of five (example)',
+    priceGhs: 60, priceNote: '', category: 'Sports & Leisure', subcategory: 'Books & Education', attrs: { ageGroup: 'Kids' }, condition: 'Fair',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Achimota',
+    description: 'Example books listing for demonstration only. No real books are offered.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 22, contactCount: 1, createdAt: '2026-11-08T10:00:00.000Z'
+  },
+  {
+    id: 'demo-23', ref: 'AG-DEMO23', title: 'Used bicycle, needs repair (example)',
+    priceGhs: 450, priceNote: '', category: 'Other', subcategory: 'Other Items', attrs: {}, condition: 'For parts/repair',
+    region: 'Greater Accra', city: 'Accra', neighbourhood: 'Dansoman',
+    description: 'Example listing for demonstration only. No real bicycle is offered.',
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 18, contactCount: 0, createdAt: '2026-11-05T10:00:00.000Z'
+  },
+  {
+    id: 'demo-24', ref: 'AG-DEMO24', title: 'Front-load washing machine (example)',
+    priceGhs: 1750, priceNote: '', category: 'Electronics', subcategory: 'Home Appliances', attrs: { brand: 'Samsung', type: 'Washing machine' }, condition: 'Like new',
     region: 'Western', city: 'Takoradi', neighbourhood: 'Anaji',
     description: 'Example appliance listing for demonstration only. Capacity and condition are illustrative and no real machine is offered.',
-    sellerName: 'Example Seller', phone: null, pinned: false, status: 'active', isDemo: true,
-    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: ''
+    sellerName: 'Example Seller', sellerType: 'private', verifiedSeller: false, phone: null, pinned: false, featured: false, status: 'active', isDemo: true,
+    exampleLabel: 'EXAMPLE — demo data, no real seller', photoUrl: '', viewCount: 52, contactCount: 3, createdAt: '2026-12-04T10:00:00.000Z'
   }
 ];
 
@@ -161,13 +503,15 @@ function digitsFromPhone(phone) {
 }
 
 function buildWhatsAppUrl(phone, listing) {
-  if (!listing || !listing.title || !listing.ref || !listing.neighbourhood) { return null; }
+  if (!listing || !listing.title || !listing.ref) { return null; }
+  var place = listing.neighbourhood || listing.city;
+  if (!place) { return null; }
   var digits = digitsFromPhone(phone);
   if (!digits) { return null; }
   var priceText = formatGHS(listing.priceGhs);
   if (listing.priceNote) { priceText += ' ' + listing.priceNote; }
   var message = 'Hello, I saw your listing on Annonces Ghana: "' + listing.title + '" — ' + priceText +
-    ' (Ref: ' + listing.ref + ') in ' + listing.neighbourhood +
+    ' (Ref: ' + listing.ref + ') in ' + place +
     '. Is it still available for hand-to-hand pickup?';
   return 'https://wa.me/' + digits + '?text=' + encodeURIComponent(message);
 }
@@ -191,6 +535,131 @@ function ghsToPesewas(amountGhs) {
   var n = Number(amountGhs);
   if (!Number.isFinite(n)) { return null; }
   return Math.round(n * 100);
+}
+
+/* ------------------------------------------------------------------ */
+/* Proximity (APPROXIMATE centroids) and popularity (proxy counts).   */
+/* Distances are from a neighbourhood / city centre, never a seller's */
+/* precise address. Popularity is views + WhatsApp contacts only —    */
+/* not sales: this site has no checkout.                              */
+/* ------------------------------------------------------------------ */
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  var R = 6371;
+  var toRad = Math.PI / 180;
+  var dLat = (lat2 - lat1) * toRad;
+  var dLon = (lon2 - lon1) * toRad;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function listingCentroid(listing) {
+  if (!listing) { return null; }
+  if (listing.neighbourhood && CENTROIDS[listing.neighbourhood]) { return CENTROIDS[listing.neighbourhood]; }
+  if (listing.city && CENTROIDS[listing.city]) { return CENTROIDS[listing.city]; }
+  var capital = REGION_CAPITALS[listing.region];
+  if (capital && CENTROIDS[capital]) { return CENTROIDS[capital]; }
+  return null;
+}
+
+function placeCentroid(region, city, neighbourhood) {
+  return listingCentroid({ region: region, city: city, neighbourhood: neighbourhood });
+}
+
+function listingDistanceKm(listing, userLoc) {
+  if (!userLoc || typeof userLoc.lat !== 'number' || typeof userLoc.lon !== 'number') { return null; }
+  var c = listingCentroid(listing);
+  if (!c) { return null; }
+  return haversineKm(userLoc.lat, userLoc.lon, c[0], c[1]);
+}
+
+function popularityScore(viewCount, contactCount) {
+  return (Number(viewCount) || 0) + 5 * (Number(contactCount) || 0);
+}
+
+function isPopular(listingOrStats) {
+  if (!listingOrStats) { return false; }
+  var counts = effectiveCounts(listingOrStats);
+  return popularityScore(counts.viewCount, counts.contactCount) >= POPULARITY_THRESHOLD;
+}
+
+function normalizeCondition(condition) {
+  if (condition === 'For parts / repair') { return 'For parts/repair'; }
+  if (condition === 'Service (no condition)') { return 'Service'; }
+  return condition || '';
+}
+
+function placeLabel(listing) {
+  var parts = [];
+  if (listing.neighbourhood) { parts.push(listing.neighbourhood); }
+  if (listing.city) { parts.push(listing.city); }
+  if (listing.region) { parts.push(listing.region); }
+  return parts.join(', ');
+}
+
+function sellerTypeLabel(listing) {
+  var t = (listing.sellerType || '').toLowerCase();
+  return t === 'business' ? 'Business' : 'Private';
+}
+
+/* Local popularity counters (this browser only). Demo listings carry
+   explicit demo view/contact counts; local increments add to them.
+   These are demo counts, not real sales. */
+var STORAGE_STATS = 'annonces-ghana:stats:v1';
+var savedUserLoc = null;
+var savedGeoMessage = '';
+
+function loadStats() {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') { return {}; }
+  var s = loadJson(STORAGE_STATS, {});
+  return s && typeof s === 'object' ? s : {};
+}
+
+function saveStats(stats) { saveJson(STORAGE_STATS, stats); }
+
+function effectiveCounts(listing) {
+  var baseViews = Number(listing.viewCount) || 0;
+  var baseContacts = Number(listing.contactCount) || 0;
+  var stats = loadStats();
+  var local = (listing && listing.id && stats[listing.id]) ? stats[listing.id] : null;
+  if (local) {
+    baseViews += Number(local.viewCount) || 0;
+    baseContacts += Number(local.contactCount) || 0;
+  }
+  return { viewCount: baseViews, contactCount: baseContacts, score: popularityScore(baseViews, baseContacts) };
+}
+
+function recordView(listingId) {
+  if (!listingId) { return; }
+  var stats = loadStats();
+  var entry = stats[listingId] || { viewCount: 0, contactCount: 0 };
+  entry.viewCount = (Number(entry.viewCount) || 0) + 1;
+  stats[listingId] = entry;
+  saveStats(stats);
+}
+
+function recordContact(listingId) {
+  if (!listingId) { return; }
+  var stats = loadStats();
+  var entry = stats[listingId] || { viewCount: 0, contactCount: 0 };
+  entry.contactCount = (Number(entry.contactCount) || 0) + 1;
+  stats[listingId] = entry;
+  saveStats(stats);
+}
+
+/* One delegated listener for WhatsApp contact clicks: records 1
+   contact without breaking the link. Registered once at startup. */
+var contactListenerRegistered = false;
+function registerContactListener() {
+  if (contactListenerRegistered || typeof document === 'undefined') { return; }
+  contactListenerRegistered = true;
+  document.addEventListener('click', function (e) {
+    var link = e.target && e.target.closest ? e.target.closest('a[data-contact-id]') : null;
+    if (!link) { return; }
+    recordContact(link.getAttribute('data-contact-id'));
+  });
 }
 
 function generateReference(existingRefs) {
@@ -312,9 +781,109 @@ function conditionOptions(selected) {
   return html;
 }
 
+function subcategoryOptions(category, selected, includeAll) {
+  var subs = subcategoriesOf(category);
+  var html = includeAll ? '<option value="">All subcategories</option>' : '<option value="">Choose a subcategory</option>';
+  subs.forEach(function (s) {
+    html += '<option value="' + escapeHtml(s) + '"' + (s === selected ? ' selected' : '') + '>' + escapeHtml(s) + '</option>';
+  });
+  return html;
+}
+
+function selectOptions(options, selected, allLabel) {
+  var html = allLabel ? '<option value="">' + escapeHtml(allLabel) + '</option>' : '';
+  options.forEach(function (o) {
+    var value = typeof o === 'string' ? o : o.value;
+    var label = typeof o === 'string' ? o : o.label;
+    html += '<option value="' + escapeHtml(value) + '"' + (String(value) === String(selected) ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+  });
+  return html;
+}
+
+/* Render dynamic attribute filter fields for a category. Number
+   attributes get a min/max range (e.g. yearMin/yearMax,
+   mileageMin/mileageMax); select/text attributes get one field. */
+function attrFilterFields(category, values) {
+  values = values || {};
+  return attributesFor(category).map(function (a) {
+    var id = 'f-attr-' + a.key;
+    if (a.type === 'number') {
+      return '<div class="field"><label for="' + id + '-min">' + escapeHtml(a.label) + ' (min)</label>' +
+        '<input id="' + id + '-min" data-attr-key="' + escapeHtml(a.key) + '" data-attr-bound="min" type="number" value="' + escapeHtml(values[a.key + 'Min'] || '') + '"></div>' +
+        '<div class="field"><label for="' + id + '-max">' + escapeHtml(a.label) + ' (max)</label>' +
+        '<input id="' + id + '-max" data-attr-key="' + escapeHtml(a.key) + '" data-attr-bound="max" type="number" value="' + escapeHtml(values[a.key + 'Max'] || '') + '"></div>';
+    }
+    if (a.type === 'select') {
+      return '<div class="field"><label for="' + id + '">' + escapeHtml(a.label) + '</label><select id="' + id + '" data-attr-key="' + escapeHtml(a.key) + '">' +
+        '<option value="">Any</option>' + a.options.map(function (o) {
+          return '<option value="' + escapeHtml(o) + '"' + (values[a.key] === o ? ' selected' : '') + '>' + escapeHtml(o) + '</option>';
+        }).join('') + '</select></div>';
+    }
+    return '<div class="field"><label for="' + id + '">' + escapeHtml(a.label) + '</label>' +
+      '<input id="' + id + '" data-attr-key="' + escapeHtml(a.key) + '" type="text" value="' + escapeHtml(values[a.key] || '') + '"></div>';
+  }).join('');
+}
+
+/* Render dynamic attribute fields for the publish form. */
+function attrPublishFields(category, values) {
+  values = values || {};
+  return attributesFor(category).map(function (a) {
+    var id = 'p-attr-' + a.key;
+    var val = values[a.key] == null ? '' : values[a.key];
+    if (a.type === 'select') {
+      return '<div class="field"><label for="' + id + '">' + escapeHtml(a.label) + '</label><select id="' + id + '" data-attr-key="' + escapeHtml(a.key) + '">' +
+        '<option value="">Choose (optional)</option>' + a.options.map(function (o) {
+          return '<option value="' + escapeHtml(o) + '"' + (String(val) === o ? ' selected' : '') + '>' + escapeHtml(o) + '</option>';
+        }).join('') + '</select></div>';
+    }
+    if (a.type === 'number') {
+      var extra = a.key === 'year' ? ' min="1990" max="2027"' : ' min="0"';
+      return '<div class="field"><label for="' + id + '">' + escapeHtml(a.label) + '</label>' +
+        '<input id="' + id + '" data-attr-key="' + escapeHtml(a.key) + '" type="number"' + extra + ' value="' + escapeHtml(val) + '"></div>';
+    }
+    return '<div class="field"><label for="' + id + '">' + escapeHtml(a.label) + '</label>' +
+      '<input id="' + id + '" data-attr-key="' + escapeHtml(a.key) + '" type="text" maxlength="60" value="' + escapeHtml(val) + '"></div>';
+  }).join('');
+}
+
+function readAttrInputs(container) {
+  var attrs = {};
+  if (!container) { return attrs; }
+  var inputs = container.querySelectorAll('[data-attr-key]');
+  inputs.forEach(function (input) {
+    var key = input.getAttribute('data-attr-key');
+    var bound = input.getAttribute('data-attr-bound');
+    var val = (input.value || '').trim();
+    if (!val) { return; }
+    if (bound) {
+      attrs[key + (bound === 'min' ? 'Min' : 'Max')] = val;
+    } else {
+      attrs[key] = val;
+    }
+  });
+  return attrs;
+}
+
+function attrRowsHtml(listing) {
+  var attrs = attributesOf(listing);
+  var defs = attributesFor(taxonomyCategoryOf(listing));
+  var rows = defs.map(function (a) {
+    var v = attrs[a.key];
+    if (v == null || v === '') { return ''; }
+    return '<dt>' + escapeHtml(a.label) + '</dt><dd>' + escapeHtml(v) + '</dd>';
+  }).join('');
+  var known = defs.map(function (a) { return a.key; });
+  Object.keys(attrs).forEach(function (k) {
+    if (known.indexOf(k) === -1 && attrs[k] !== '' && attrs[k] != null) {
+      rows += '<dt>' + escapeHtml(k) + '</dt><dd>' + escapeHtml(attrs[k]) + '</dd>';
+    }
+  });
+  return rows;
+}
+
 function photoPlaceholder(listing, large) {
   return '<div class="photo-placeholder' + (large ? ' large' : '') + '" aria-hidden="true">' +
-    escapeHtml(listing.category) + ' · No photo</div>';
+    escapeHtml(taxonomyCategoryOf(listing)) + ' · No photo</div>';
 }
 
 function whatsappButton(listing) {
@@ -330,11 +899,18 @@ function whatsappButton(listing) {
     return '<span class="btn btn-disabled" aria-disabled="true">WhatsApp — no number added</span>' +
       '<p class="small">This seller did not add a WhatsApp number, so direct WhatsApp contact is not available for this listing.</p>';
   }
-  return '<a class="btn" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">Contact on WhatsApp</a>' +
+  return '<a class="btn" data-contact-id="' + escapeHtml(listing.id) + '" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">Contact on WhatsApp</a>' +
     '<p class="small">Opens WhatsApp with a pre-filled message (title, price, reference, neighbourhood). Meet hand to hand. No payment is taken here.</p>';
 }
 
-function listingCard(listing) {
+function popularityLine(listing) {
+  var c = effectiveCounts(listing);
+  var note = listing.isDemo ? ' (demo counts, not real sales)' : '';
+  return '<p class="small popularity">' + c.viewCount + ' views · ' + c.contactCount + ' WhatsApp contacts' + note +
+    ' · Popularity score ' + c.score + ' (views + 5 × contacts). Popularity is a proxy only — not sales, this site has no checkout.</p>';
+}
+
+function listingCard(listing, userLoc) {
   var priceText = formatGHS(listing.priceGhs) + (listing.priceNote ? ' ' + escapeHtml(listing.priceNote) : '');
   var badges = '';
   if (listing.isDemo) {
@@ -344,6 +920,15 @@ function listingCard(listing) {
   }
   if (listing.pinned) {
     badges += '<span class="badge badge-pinned">Pinned' + (listing.isDemo ? ' (demo example)' : ' (demo, local only)') + '</span> ';
+  }
+  if (listing.featured) {
+    badges += '<span class="badge badge-featured">Featured</span> ';
+  }
+  if (listing.verifiedSeller) {
+    badges += '<span class="badge badge-verified">Verified seller</span> ';
+  }
+  if (isPopular(listing)) {
+    badges += '<span class="badge badge-popular">Popular</span> ';
   }
   if (listing.status === 'sold') {
     badges += '<span class="badge badge-sold">Sold</span> ';
@@ -356,26 +941,58 @@ function listingCard(listing) {
   } else {
     var url = listing.phone ? buildWhatsAppUrl(listing.phone, listing) : null;
     action = url
-      ? '<a class="btn btn-small" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">Contact on WhatsApp</a>'
+      ? '<a class="btn btn-small" data-contact-id="' + escapeHtml(listing.id) + '" href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">Contact on WhatsApp</a>'
       : '<span class="btn btn-disabled btn-small" aria-disabled="true">WhatsApp — no number added</span>';
   }
+  var dist = userLoc ? listingDistanceKm(listing, userLoc) : null;
+  var distHtml = dist == null ? '' : '<p class="distance">≈ ' + Math.round(dist) + ' km (approximate, from neighbourhood centre)</p>';
+  var sub = taxonomySubcategoryOf(listing);
   return '<article class="card' + (listing.pinned ? ' is-pinned' : '') + '">' +
     photoPlaceholder(listing, false) +
     '<div class="card-body">' +
     '<p>' + badges + '</p>' +
     '<h3><a href="#/listing/' + encodeURIComponent(listing.id) + '">' + escapeHtml(listing.title) + '</a></h3>' +
     '<p class="price">' + escapeHtml(priceText) + '</p>' +
-    '<p class="meta">' + escapeHtml(listing.category) + ' · ' + escapeHtml(listing.neighbourhood) + ', ' + escapeHtml(listing.city) + ', ' + escapeHtml(listing.region) + ' · Ref: ' + escapeHtml(listing.ref) + '</p>' +
+    '<p class="meta">' + escapeHtml(taxonomyCategoryOf(listing)) + (sub ? ' · ' + escapeHtml(sub) : '') + ' · ' + escapeHtml(placeLabel(listing)) + ' · Ref: ' + escapeHtml(listing.ref) + '</p>' +
+    distHtml +
+    '<p class="meta">' + escapeHtml(sellerTypeLabel(listing)) + ' seller' + (listing.verifiedSeller ? ' · Verified' : '') + '</p>' +
     '<p class="desc">' + escapeHtml(listing.description) + '</p>' +
+    popularityLine(listing) +
     '<div class="card-actions">' + action +
     '<a class="btn btn-secondary btn-small" href="#/listing/' + encodeURIComponent(listing.id) + '">View details</a></div>' +
     '</div></article>';
 }
 
-function sortListings(list) {
-  return list.slice().sort(function (a, b) {
-    if (!!a.pinned !== !!b.pinned) { return a.pinned ? -1 : 1; }
-    return String(b.id).localeCompare(String(a.id));
+function sortListings(list, sortKey, userLoc) {
+  var key = sortKey || 'featured';
+  var withDist = list.slice();
+  function createdMs(l) {
+    var t = l.createdAt ? Date.parse(l.createdAt) : NaN;
+    return Number.isFinite(t) ? t : 0;
+  }
+  function featuredRank(l) {
+    if (l.pinned) { return 0; }
+    if (l.featured) { return 1; }
+    return 2;
+  }
+  return withDist.sort(function (a, b) {
+    if (key === 'priceAsc') { return (a.priceGhs - b.priceGhs) || (createdMs(b) - createdMs(a)); }
+    if (key === 'priceDesc') { return (b.priceGhs - a.priceGhs) || (createdMs(b) - createdMs(a)); }
+    if (key === 'newest') { return (createdMs(b) - createdMs(a)) || String(b.id).localeCompare(String(a.id)); }
+    if (key === 'nearest') {
+      var da = userLoc ? listingDistanceKm(a, userLoc) : null;
+      var db = userLoc ? listingDistanceKm(b, userLoc) : null;
+      if (da == null && db == null) { return 0; }
+      if (da == null) { return 1; }
+      if (db == null) { return -1; }
+      return da - db;
+    }
+    if (key === 'mostViewed') { return effectiveCounts(b).viewCount - effectiveCounts(a).viewCount; }
+    if (key === 'mostContacted') { return effectiveCounts(b).contactCount - effectiveCounts(a).contactCount; }
+    if (key === 'mostPopular') { return effectiveCounts(b).score - effectiveCounts(a).score; }
+    var ra = featuredRank(a), rb = featuredRank(b);
+    if (ra !== rb) { return ra - rb; }
+    return (createdMs(b) - createdMs(a)) || String(b.id).localeCompare(String(a.id));
   });
 }
 
@@ -390,80 +1007,451 @@ function updateNavCount() {
 /* Home / search                                                      */
 /* ------------------------------------------------------------------ */
 
-function filteredListings(filters) {
+function matchesAttrFilter(listing, attrs) {
+  if (!attrs) { return true; }
+  var defs = attributesFor(taxonomyCategoryOf(listing));
+  var defByKey = {};
+  defs.forEach(function (d) { defByKey[d.key] = d; });
+  var keys = Object.keys(attrs);
+  for (var i = 0; i < keys.length; i++) {
+    var rawKey = keys[i];
+    var val = attrs[rawKey];
+    if (val == null || String(val).trim() === '') { continue; }
+    var isMin = rawKey.slice(-3) === 'Min';
+    var isMax = rawKey.slice(-3) === 'Max';
+    var baseKey = (isMin || isMax) ? rawKey.slice(0, -3) : rawKey;
+    var listingVal = attrValue(listing, baseKey);
+    if (listingVal === '' || listingVal == null) { return false; }
+    if (isMin || isMax) {
+      var num = Number(listingVal);
+      var bound = Number(val);
+      if (!Number.isFinite(num) || !Number.isFinite(bound)) { return false; }
+      if (isMin && num < bound) { return false; }
+      if (isMax && num > bound) { return false; }
+      continue;
+    }
+    var def = defByKey[baseKey];
+    if (def && def.type === 'number') {
+      if (Number(listingVal) !== Number(val)) { return false; }
+    } else if (def && def.type === 'select') {
+      if (String(listingVal).toLowerCase() !== String(val).toLowerCase()) { return false; }
+    } else {
+      if (String(listingVal).toLowerCase().indexOf(String(val).toLowerCase()) === -1) { return false; }
+    }
+  }
+  return true;
+}
+
+function filteredListings(filters, userLoc, nowMs) {
+  filters = filters || {};
   var q = (filters.q || '').trim().toLowerCase();
+  var now = typeof nowMs === 'number' ? nowMs : Date.now();
+  var radius = filters.radiusKm == null || filters.radiusKm === '' ? null : Number(filters.radiusKm);
+  var minPrice = filters.minPrice == null || filters.minPrice === '' ? null : Number(filters.minPrice);
+  var maxPrice = filters.maxPrice == null || filters.maxPrice === '' ? null : Number(filters.maxPrice);
+  var brandFilter = (filters.brand || '').trim().toLowerCase();
+  var postedDays = filters.postedWithin == null || filters.postedWithin === '' ? null : Number(filters.postedWithin);
+  if (filters.postedWithin === 'today') { postedDays = 1; }
   return allListings().filter(function (l) {
     if (l.status !== 'active') { return false; }
-    if (filters.category && l.category !== filters.category) { return false; }
+    if (filters.category && taxonomyCategoryOf(l) !== filters.category) { return false; }
+    if (filters.subcategory && taxonomySubcategoryOf(l) !== filters.subcategory) { return false; }
     if (filters.region && l.region !== filters.region) { return false; }
     if (filters.city && l.city !== filters.city) { return false; }
     if (filters.neighbourhood && l.neighbourhood !== filters.neighbourhood) { return false; }
+    if (minPrice != null && Number.isFinite(minPrice) && Number(l.priceGhs) < minPrice) { return false; }
+    if (maxPrice != null && Number.isFinite(maxPrice) && Number(l.priceGhs) > maxPrice) { return false; }
+    if (filters.condition && normalizeCondition(l.condition) !== normalizeCondition(filters.condition)) { return false; }
+    if (brandFilter && String(attrValue(l, 'brand')).toLowerCase() !== brandFilter) { return false; }
+    if (filters.sellerType && String(l.sellerType || 'private').toLowerCase() !== String(filters.sellerType).toLowerCase()) { return false; }
+    if (filters.verifiedOnly && !l.verifiedSeller) { return false; }
+    if (filters.featuredOnly && !l.featured) { return false; }
+    if (postedDays != null && Number.isFinite(postedDays)) {
+      var created = l.createdAt ? Date.parse(l.createdAt) : NaN;
+      if (!Number.isFinite(created) || (now - created) > postedDays * 24 * 60 * 60 * 1000 || created > now) { return false; }
+    }
+    if (radius != null && Number.isFinite(radius) && userLoc) {
+      var d = listingDistanceKm(l, userLoc);
+      if (d == null || d > radius) { return false; }
+    }
+    if (!matchesAttrFilter(l, filters.attrs)) { return false; }
     if (q) {
-      var hay = (l.title + ' ' + l.description + ' ' + l.category + ' ' + l.neighbourhood + ' ' + l.city + ' ' + l.region + ' ' + l.ref).toLowerCase();
+      var hay = (l.title + ' ' + l.description + ' ' + taxonomyCategoryOf(l) + ' ' + taxonomySubcategoryOf(l) + ' ' +
+        Object.keys(attributesOf(l)).map(function (k) { return attributesOf(l)[k]; }).join(' ') + ' ' +
+        (l.neighbourhood || '') + ' ' + l.city + ' ' + l.region + ' ' + l.ref).toLowerCase();
       if (hay.indexOf(q) === -1) { return false; }
     }
     return true;
   });
 }
 
+/* Name the filter that blocks all results, by removing one filter
+   at a time and seeing which removal restores results. */
+function blockingFilterLabel(filters, userLoc, nowMs) {
+  var keys = [
+    ['verifiedOnly', 'verified sellers only'], ['featuredOnly', 'featured only'],
+    ['radiusKm', 'distance / radius'], ['minPrice', 'minimum price'], ['maxPrice', 'maximum price'],
+    ['condition', 'condition'], ['brand', 'brand'], ['subcategory', 'subcategory'],
+    ['category', 'category'], ['neighbourhood', 'neighbourhood'], ['city', 'city'],
+    ['region', 'region'], ['postedWithin', 'posted date'], ['sellerType', 'seller type'],
+    ['q', 'search text']
+  ];
+  for (var i = 0; i < keys.length; i++) {
+    var key = keys[i][0];
+    var active = key === 'radiusKm' ? (filters.radiusKm !== '' && filters.radiusKm != null)
+      : key === 'q' ? !!filters.q
+      : key === 'minPrice' || key === 'maxPrice' ? (filters[key] !== '' && filters[key] != null)
+      : !!filters[key];
+    if (!active) { continue; }
+    var relaxed = {};
+    Object.keys(filters).forEach(function (k) { relaxed[k] = filters[k]; });
+    relaxed[key] = key === 'radiusKm' || key === 'minPrice' || key === 'maxPrice' ? '' : (key === 'q' ? '' : false);
+    if (key === 'postedWithin') { relaxed[key] = ''; }
+    if (filteredListings(relaxed, userLoc, nowMs).length > 0) { return keys[i][1]; }
+  }
+  if (filters.attrs && Object.keys(filters.attrs).length > 0) {
+    var noAttrs = {};
+    Object.keys(filters).forEach(function (k) { noAttrs[k] = filters[k]; });
+    noAttrs.attrs = {};
+    if (filteredListings(noAttrs, userLoc, nowMs).length > 0) { return 'attribute filters'; }
+  }
+  return null;
+}
+
+function parseHomeQuery() {
+  var hash = (typeof window !== 'undefined' && window.location) ? (window.location.hash || '') : '';
+  var queryString = '';
+  if (hash.indexOf('#/?') === 0) { queryString = hash.slice(3); }
+  else if (hash.indexOf('#?') === 0) { queryString = hash.slice(2); }
+  var params = {};
+  if (queryString) {
+    var search = new URLSearchParams(queryString);
+    search.forEach(function (value, key) { params[key] = value; });
+  }
+  var attrs = {};
+  Object.keys(params).forEach(function (k) {
+    if (k.indexOf('attr_') === 0) { attrs[k.slice(5)] = params[k]; }
+  });
+  return {
+    q: params.q || '', category: params.category || '', subcategory: params.subcategory || '',
+    minPrice: params.minPrice || '', maxPrice: params.maxPrice || '',
+    condition: params.condition || '', brand: params.brand || '',
+    region: params.region || '', city: params.city || '', neighbourhood: params.neighbourhood || '',
+    sellerType: params.sellerType || '', verifiedOnly: params.verifiedOnly === '1' || params.verifiedOnly === 'true',
+    featuredOnly: params.featuredOnly === '1' || params.featuredOnly === 'true',
+    postedWithin: params.postedWithin || '', sort: params.sort || 'featured',
+    radiusKm: params.radius || params.radiusKm || '', attrs: attrs
+  };
+}
+
+function homeQueryString(filters) {
+  var params = new URLSearchParams();
+  function add(key, value) { if (value != null && value !== '' && value !== false) { params.set(key, String(value)); } }
+  add('q', filters.q); add('category', filters.category); add('subcategory', filters.subcategory);
+  add('minPrice', filters.minPrice); add('maxPrice', filters.maxPrice);
+  add('condition', filters.condition); add('brand', filters.brand);
+  add('region', filters.region); add('city', filters.city); add('neighbourhood', filters.neighbourhood);
+  add('sellerType', filters.sellerType);
+  if (filters.verifiedOnly) { params.set('verifiedOnly', '1'); }
+  if (filters.featuredOnly) { params.set('featuredOnly', '1'); }
+  add('postedWithin', filters.postedWithin); add('sort', filters.sort);
+  add('radius', filters.radiusKm);
+  Object.keys(filters.attrs || {}).forEach(function (k) { add('attr_' + k, filters.attrs[k]); });
+  var s = params.toString();
+  return s ? '#/?' + s : '#/';
+}
+
+function syncHomeUrl(filters) {
+  if (typeof window === 'undefined' || !window.history || !window.history.replaceState) { return; }
+  var url = homeQueryString(filters);
+  try { window.history.replaceState(null, '', url); } catch (e) { /* hash-only update unavailable */ }
+}
+
 function renderHome(app) {
+  var initial = parseHomeQuery();
+  var state = {
+    filters: initial,
+    userLoc: savedUserLoc || null,
+    geoMessage: savedGeoMessage || '',
+    visible: PAGE_SIZE
+  };
+
+  function effectiveLoc() {
+    if (state.userLoc) { return state.userLoc; }
+    var f = state.filters;
+    if (f.neighbourhood || f.city || f.region) {
+      var c = placeCentroid(f.region, f.city, f.neighbourhood);
+      if (c) { return { lat: c[0], lon: c[1], label: 'Selected area centre (approximate)', fallback: true }; }
+    }
+    return null;
+  }
+
   app.innerHTML =
     '<h1>Buy and sell in Ghana, hand to hand</h1>' +
-    '<p class="lead">Search listings in Greater Accra, Ashanti and beyond. Contact the seller directly on WhatsApp and meet in person to collect. No cart, no delivery, no direct payment for products on this site.</p>' +
-    '<form class="filters" id="filters" aria-label="Search and filter listings">' +
+    '<p class="lead">Search listings in Greater Accra, Ashanti and beyond. Contact the seller directly on WhatsApp and meet in person to collect. No cart, no delivery, no direct payment for products on this site. Distances are approximate, from a neighbourhood or city centre — never a seller\'s precise address. Popularity counts views and WhatsApp contacts only, not sales.</p>' +
+    '<button class="btn btn-secondary filters-toggle" type="button" id="filters-toggle" aria-expanded="false" aria-controls="filters-panel">Filters</button>' +
+    '<div class="search-layout">' +
+    '<aside class="filters-panel" id="filters-panel">' +
+    '<form class="filters-form" id="filters" aria-label="Search and filter listings">' +
     '<div class="field"><label for="f-q">Search</label><input id="f-q" name="q" type="search" placeholder="Phone, sofa, car, apartment…"></div>' +
-    '<div class="field"><label for="f-category">Category</label><select id="f-category">' + categoryOptions('', true) + '</select></div>' +
-    '<div class="field"><label for="f-region">Region</label><select id="f-region">' + regionOptions('') + '</select></div>' +
-    '<div class="field"><label for="f-city">City</label><select id="f-city">' + cityOptions('', '') + '</select></div>' +
-    '<div class="field"><label for="f-neighbourhood">Neighbourhood</label><select id="f-neighbourhood">' + neighbourhoodOptions('', '', '') + '</select></div>' +
-    '<div class="field"><button class="btn btn-secondary" type="button" id="f-clear">Clear filters</button></div>' +
+    '<div class="field"><label for="f-category">Category</label><select id="f-category"></select></div>' +
+    '<div class="field"><label for="f-subcategory">Subcategory</label><select id="f-subcategory"></select></div>' +
+    '<div class="field"><label for="f-region">Region</label><select id="f-region"></select></div>' +
+    '<div class="field"><label for="f-city">City</label><select id="f-city"></select></div>' +
+    '<div class="field"><label for="f-neighbourhood">Neighbourhood</label><select id="f-neighbourhood"></select></div>' +
+    '<div class="form-row"><div class="field"><label for="f-min-price">Min price (GHS)</label><input id="f-min-price" type="number" min="0" inputmode="decimal"></div>' +
+    '<div class="field"><label for="f-max-price">Max price (GHS)</label><input id="f-max-price" type="number" min="0" inputmode="decimal"></div></div>' +
+    '<div class="field"><label for="f-condition">Condition</label><select id="f-condition"></select></div>' +
+    '<div class="field"><label for="f-brand">Brand / make</label><input id="f-brand" type="text" placeholder="Any brand, when the listing has one"><span class="hint">Filters listings that carry a brand / make attribute.</span></div>' +
+    '<div id="attr-filters"></div>' +
+    '<div class="field"><label for="f-seller-type">Seller type</label><select id="f-seller-type"><option value="">Any seller type</option><option value="private">Private</option><option value="business">Business</option></select></div>' +
+    '<div class="field check-row"><input id="f-verified-only" type="checkbox"><label for="f-verified-only">Verified sellers only</label></div>' +
+    '<div class="field check-row"><input id="f-featured-only" type="checkbox"><label for="f-featured-only">Featured only</label></div>' +
+    '<div class="field"><label for="f-posted-within">Posted within</label><select id="f-posted-within"></select></div>' +
+    '<div class="field"><label for="f-sort">Sort by</label><select id="f-sort"></select></div>' +
+    '<div class="field"><label for="f-radius">Distance</label><select id="f-radius"></select></div>' +
+    '<div class="field"><button class="btn btn-secondary" type="button" id="f-near-me">Near me — use my location</button><span class="hint">Uses your device location only if you allow it. Distances stay approximate, from a neighbourhood centre.</span></div>' +
+    '<div class="field"><button class="btn btn-secondary" type="button" id="f-clear">Clear all filters</button></div>' +
     '</form>' +
-    '<p class="small">Pinned listings appear first. Every demo listing is labelled EXAMPLE and has no real seller contact.</p>' +
+    '</aside>' +
+    '<div class="results-col">' +
+    '<p class="small" id="geo-status" aria-live="polite"></p>' +
+    '<div id="active-chips" class="chips" aria-label="Active filters"></div>' +
     '<div id="results" aria-live="polite"></div>' +
+    '<div id="load-more-wrap"><button class="btn btn-secondary" type="button" id="load-more">Load more</button></div>' +
+    '</div></div>' +
+    '<p class="small">Pinned and featured listings appear first by default. Every demo listing is labelled EXAMPLE and has no real seller contact. Popularity is views + WhatsApp contacts — not sales, this site has no checkout.</p>' +
     '<div class="panel"><h2>Sell something?</h2><p>Publish up to ' + FREE_LIMIT + ' active listings free. Listings you create are stored in this browser only.</p>' +
     '<p><a class="btn" href="#/publish">Publish an ad</a> <a class="btn btn-secondary" href="#/how-it-works">How it works</a></p></div>';
 
   var form = document.getElementById('filters');
   var results = document.getElementById('results');
+  var chipsEl = document.getElementById('active-chips');
+  var geoStatusEl = document.getElementById('geo-status');
+  var loadMoreBtn = document.getElementById('load-more');
+  var loadMoreWrap = document.getElementById('load-more-wrap');
+  var panel = document.getElementById('filters-panel');
+  var categorySel = document.getElementById('f-category');
+  var subSel = document.getElementById('f-subcategory');
   var regionSel = document.getElementById('f-region');
   var citySel = document.getElementById('f-city');
   var neighSel = document.getElementById('f-neighbourhood');
+  var attrContainer = document.getElementById('attr-filters');
 
-  function readFilters() {
-    return {
-      q: document.getElementById('f-q').value,
-      category: document.getElementById('f-category').value,
-      region: regionSel.value, city: citySel.value, neighbourhood: neighSel.value
-    };
+  function rebuildGeo() {
+    regionSel.innerHTML = regionOptions(state.filters.region);
+    citySel.innerHTML = cityOptions(state.filters.region, state.filters.city);
+    neighSel.innerHTML = neighbourhoodOptions(state.filters.region, state.filters.city, state.filters.neighbourhood);
   }
-  function drawResults() {
-    var list = sortListings(filteredListings(readFilters()));
-    if (list.length === 0) {
-      results.innerHTML = '<p class="notice notice-info">No listings match those filters. Try clearing a filter, or <a href="#/publish">publish an ad</a>.</p>';
+
+  function rebuildSubAndAttrs() {
+    categorySel.innerHTML = categoryOptions(state.filters.category, true);
+    subSel.innerHTML = subcategoryOptions(state.filters.category, state.filters.subcategory, true);
+    attrContainer.innerHTML = attrFilterFields(state.filters.category, state.filters.attrs);
+  }
+
+  function syncFormFromState() {
+    document.getElementById('f-q').value = state.filters.q || '';
+    rebuildSubAndAttrs();
+    rebuildGeo();
+    document.getElementById('f-min-price').value = state.filters.minPrice || '';
+    document.getElementById('f-max-price').value = state.filters.maxPrice || '';
+    document.getElementById('f-condition').innerHTML = '<option value="">Any condition</option>' + CONDITIONS.map(function (c) {
+      return '<option value="' + escapeHtml(c) + '"' + (state.filters.condition === c ? ' selected' : '') + '>' + escapeHtml(c) + '</option>';
+    }).join('');
+    document.getElementById('f-brand').value = state.filters.brand || '';
+    document.getElementById('f-seller-type').value = state.filters.sellerType || '';
+    document.getElementById('f-verified-only').checked = !!state.filters.verifiedOnly;
+    document.getElementById('f-featured-only').checked = !!state.filters.featuredOnly;
+    document.getElementById('f-posted-within').innerHTML = selectOptions(POSTED_WITHIN_OPTIONS, state.filters.postedWithin, null);
+    document.getElementById('f-sort').innerHTML = selectOptions(SORT_OPTIONS, state.filters.sort, null);
+    document.getElementById('f-radius').innerHTML = selectOptions(RADIUS_OPTIONS, state.filters.radiusKm, null);
+  }
+
+  function readFormIntoState() {
+    state.filters.q = document.getElementById('f-q').value;
+    state.filters.category = categorySel.value;
+    state.filters.subcategory = subSel.value;
+    state.filters.region = regionSel.value;
+    state.filters.city = citySel.value;
+    state.filters.neighbourhood = neighSel.value;
+    state.filters.minPrice = document.getElementById('f-min-price').value;
+    state.filters.maxPrice = document.getElementById('f-max-price').value;
+    state.filters.condition = document.getElementById('f-condition').value;
+    state.filters.brand = document.getElementById('f-brand').value;
+    state.filters.attrs = readAttrInputs(attrContainer);
+    state.filters.sellerType = document.getElementById('f-seller-type').value;
+    state.filters.verifiedOnly = document.getElementById('f-verified-only').checked;
+    state.filters.featuredOnly = document.getElementById('f-featured-only').checked;
+    state.filters.postedWithin = document.getElementById('f-posted-within').value;
+    state.filters.sort = document.getElementById('f-sort').value;
+    state.filters.radiusKm = document.getElementById('f-radius').value;
+  }
+
+  function chipList() {
+    var f = state.filters;
+    var chips = [];
+    function add(key, label) { chips.push({ key: key, label: label }); }
+    if (f.q) { add('q', 'Search: ' + f.q); }
+    if (f.category) { add('category', 'Category: ' + f.category); }
+    if (f.subcategory) { add('subcategory', 'Subcategory: ' + f.subcategory); }
+    if (f.region) { add('region', 'Region: ' + f.region); }
+    if (f.city) { add('city', 'City: ' + f.city); }
+    if (f.neighbourhood) { add('neighbourhood', 'Neighbourhood: ' + f.neighbourhood); }
+    if (f.minPrice !== '') { add('minPrice', 'Min ' + formatGHS(f.minPrice)); }
+    if (f.maxPrice !== '') { add('maxPrice', 'Max ' + formatGHS(f.maxPrice)); }
+    if (f.condition) { add('condition', 'Condition: ' + f.condition); }
+    if (f.brand) { add('brand', 'Brand: ' + f.brand); }
+    Object.keys(f.attrs || {}).forEach(function (k) { add('attr:' + k, k + ': ' + f.attrs[k]); });
+    if (f.sellerType) { add('sellerType', 'Seller: ' + f.sellerType); }
+    if (f.verifiedOnly) { add('verifiedOnly', 'Verified sellers only'); }
+    if (f.featuredOnly) { add('featuredOnly', 'Featured only'); }
+    if (f.postedWithin) { add('postedWithin', 'Posted: ' + f.postedWithin); }
+    if (f.radiusKm) { add('radiusKm', 'Within ' + f.radiusKm + ' km'); }
+    return chips;
+  }
+
+  function drawChips() {
+    var chips = chipList();
+    if (chips.length === 0) {
+      chipsEl.innerHTML = '';
       return;
     }
-    results.innerHTML = '<p class="small">' + list.length + ' listing' + (list.length === 1 ? '' : 's') + ' found.</p><div class="grid">' +
-      list.map(listingCard).join('') + '</div>';
+    chipsEl.innerHTML = chips.map(function (c) {
+      return '<button class="chip" type="button" data-chip="' + escapeHtml(c.key) + '" title="Remove this filter">× ' + escapeHtml(c.label) + '</button>';
+    }).join('') + '<button class="chip chip-clear" type="button" data-chip="__clear">Clear all</button>';
   }
-  form.addEventListener('input', drawResults);
-  form.addEventListener('change', drawResults);
-  form.addEventListener('submit', function (e) { e.preventDefault(); drawResults(); });
-  regionSel.addEventListener('change', function () {
-    citySel.innerHTML = cityOptions(regionSel.value, '');
-    neighSel.innerHTML = neighbourhoodOptions(regionSel.value, '', '');
+
+  function drawResults() {
+    var loc = effectiveLoc();
+    var list = sortListings(filteredListings(state.filters, loc), state.filters.sort, loc);
+    var total = list.length;
+    var shown = list.slice(0, state.visible);
+    drawChips();
+    if (state.geoMessage) {
+      geoStatusEl.textContent = state.geoMessage;
+    } else if (state.userLoc) {
+      geoStatusEl.textContent = 'Using your location (approximate). Distances are from neighbourhood centres.';
+    } else if (loc && loc.fallback) {
+      geoStatusEl.textContent = 'Distances are approximate, from the selected area centre (neighbourhood centre when known). Use “Near me” for distances from your location.';
+    } else {
+      geoStatusEl.textContent = 'Choose a neighbourhood, or use “Near me”, to see approximate distances and sort by nearest.';
+    }
+    if (state.filters.sort === 'nearest' && !loc) {
+      geoStatusEl.textContent = 'Nearest sorting needs a location: use “Near me” (with permission) or choose a region, city or neighbourhood to fall back to its centre.';
+    }
+    if (total === 0) {
+      var blocker = blockingFilterLabel(state.filters, loc);
+      var extra = blocker ? ' The filter that blocks all results appears to be: ' + blocker + '. Try removing it.' : '';
+      var verifiedNote = state.filters.verifiedOnly ? ' No verified sellers yet — no example listing carries a Verified badge.' : '';
+      results.innerHTML = '<p class="notice notice-info">No listings match those filters.' + escapeHtml(extra) + escapeHtml(verifiedNote) + ' Try clearing a filter, or <a href="#/publish">publish an ad</a>.</p>';
+    } else {
+      results.innerHTML = '<p class="small">Showing ' + shown.length + ' of ' + total + ' listing' + (total === 1 ? '' : 's') + '.</p><div class="grid">' +
+        shown.map(function (l) { return listingCard(l, loc); }).join('') + '</div>';
+    }
+    loadMoreWrap.style.display = total > state.visible ? '' : 'none';
+  }
+
+  function applyAndDraw(resetVisible) {
+    if (resetVisible) { state.visible = PAGE_SIZE; }
+    readFormIntoState();
+    syncHomeUrl(state.filters);
     drawResults();
+  }
+
+  form.addEventListener('input', function () { applyAndDraw(true); });
+  form.addEventListener('change', function () { applyAndDraw(true); });
+  form.addEventListener('submit', function (e) { e.preventDefault(); applyAndDraw(true); });
+
+  categorySel.addEventListener('change', function () {
+    state.filters.subcategory = '';
+    state.filters.attrs = {};
+    rebuildSubAndAttrs();
+    applyAndDraw(true);
+  });
+  regionSel.addEventListener('change', function () {
+    state.filters.city = ''; state.filters.neighbourhood = '';
+    rebuildGeo();
+    applyAndDraw(true);
   });
   citySel.addEventListener('change', function () {
-    neighSel.innerHTML = neighbourhoodOptions(regionSel.value, citySel.value, '');
+    state.filters.neighbourhood = '';
+    rebuildGeo();
+    applyAndDraw(true);
+  });
+
+  chipsEl.addEventListener('click', function (e) {
+    var btn = e.target.closest ? e.target.closest('[data-chip]') : null;
+    if (!btn) { return; }
+    var key = btn.getAttribute('data-chip');
+    if (key === '__clear') {
+      clearAll();
+      return;
+    }
+    if (key.indexOf('attr:') === 0) {
+      delete state.filters.attrs[key.slice(5)];
+    } else if (key === 'verifiedOnly' || key === 'featuredOnly') {
+      state.filters[key] = false;
+    } else if (key === 'q' || key === 'category' || key === 'subcategory' || key === 'region' || key === 'city' || key === 'neighbourhood' || key === 'minPrice' || key === 'maxPrice' || key === 'condition' || key === 'brand' || key === 'sellerType' || key === 'postedWithin' || key === 'radiusKm') {
+      state.filters[key] = '';
+      if (key === 'category') { state.filters.subcategory = ''; state.filters.attrs = {}; }
+      if (key === 'region') { state.filters.city = ''; state.filters.neighbourhood = ''; }
+      if (key === 'city') { state.filters.neighbourhood = ''; }
+    }
+    state.visible = PAGE_SIZE;
+    syncFormFromState();
+    syncHomeUrl(state.filters);
     drawResults();
   });
-  document.getElementById('f-clear').addEventListener('click', function () {
-    form.reset();
-    citySel.innerHTML = cityOptions('', '');
-    neighSel.innerHTML = neighbourhoodOptions('', '', '');
+
+  function clearAll() {
+    state.filters = { q: '', category: '', subcategory: '', minPrice: '', maxPrice: '', condition: '', brand: '', region: '', city: '', neighbourhood: '', sellerType: '', verifiedOnly: false, featuredOnly: false, postedWithin: '', sort: 'featured', radiusKm: '', attrs: {} };
+    state.visible = PAGE_SIZE;
+    syncFormFromState();
+    syncHomeUrl(state.filters);
     drawResults();
     document.getElementById('f-q').focus();
+  }
+
+  document.getElementById('f-clear').addEventListener('click', clearAll);
+
+  loadMoreBtn.addEventListener('click', function () {
+    state.visible += PAGE_SIZE;
+    drawResults();
   });
+
+  document.getElementById('filters-toggle').addEventListener('click', function () {
+    var open = panel.classList.toggle('is-open');
+    this.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+
+  document.getElementById('f-near-me').addEventListener('click', function () {
+    if (!navigator.geolocation) {
+      state.geoMessage = 'Geolocation is not available in this browser. Distances fall back to the selected neighbourhood centre, if one is chosen.';
+      savedGeoMessage = state.geoMessage;
+      drawResults();
+      return;
+    }
+    state.geoMessage = 'Waiting for location permission…';
+    drawResults();
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      state.userLoc = { lat: pos.coords.latitude, lon: pos.coords.longitude, label: 'Your location (approximate)' };
+      savedUserLoc = state.userLoc;
+      state.geoMessage = 'Using your location (approximate). Distances are from neighbourhood centres.';
+      savedGeoMessage = state.geoMessage;
+      drawResults();
+    }, function (err) {
+      var reason = 'Location unavailable.';
+      if (err && err.code === 1) { reason = 'Location permission was denied. Distances fall back to the selected neighbourhood centre, if one is chosen.'; }
+      else if (err && err.code === 2) { reason = 'Location is unavailable on this device. Distances fall back to the selected neighbourhood centre, if one is chosen.'; }
+      else if (err && err.code === 3) { reason = 'Location request timed out. Distances fall back to the selected neighbourhood centre, if one is chosen.'; }
+      state.geoMessage = reason;
+      savedGeoMessage = reason;
+      drawResults();
+    }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+  });
+
+  syncFormFromState();
   drawResults();
 }
 
@@ -478,6 +1466,15 @@ function renderDetail(app, id) {
     return;
   }
   var priceText = formatGHS(listing.priceGhs) + (listing.priceNote ? ' ' + escapeHtml(listing.priceNote) : '');
+  recordView(listing.id);
+  var counts = effectiveCounts(listing);
+  var userLoc = savedUserLoc || null;
+  var dist = userLoc ? listingDistanceKm(listing, userLoc) : null;
+  var distHtml = dist == null ? '' : '<dt>Distance</dt><dd class="distance">≈ ' + Math.round(dist) + ' km (approximate, from neighbourhood centre)</dd>';
+  var badges = '';
+  if (listing.featured) { badges += '<span class="badge badge-featured">Featured</span> '; }
+  if (listing.verifiedSeller) { badges += '<span class="badge badge-verified">Verified seller</span> '; }
+  if (isPopular(listing)) { badges += '<span class="badge badge-popular">Popular</span> '; }
   var exampleNote = listing.isDemo
     ? '<p class="example-label">' + escapeHtml(listing.exampleLabel) + ' — no real seller, no phone number, no contact. Shown only to demonstrate layout, filters and categories.</p>'
     : '<p class="notice notice-info">Your listing, stored in this browser only. Edit it from <a href="#/my-listings">My listings</a>.</p>';
@@ -487,16 +1484,21 @@ function renderDetail(app, id) {
   app.innerHTML =
     '<p><a href="#/">&larr; Back to search</a></p>' +
     '<h1>' + escapeHtml(listing.title) + '</h1>' +
+    (badges ? '<p>' + badges + '</p>' : '') +
     exampleNote +
     '<div class="detail"><div>' + photoPlaceholder(listing, true) + photoNote + '</div>' +
     '<div><p class="price">' + escapeHtml(priceText) + '</p>' +
     '<dl>' +
     '<dt>Reference</dt><dd>' + escapeHtml(listing.ref) + '</dd>' +
-    '<dt>Category</dt><dd>' + escapeHtml(listing.category) + '</dd>' +
-    '<dt>Condition</dt><dd>' + escapeHtml(listing.condition) + '</dd>' +
-    '<dt>Location</dt><dd>' + escapeHtml(listing.neighbourhood) + ', ' + escapeHtml(listing.city) + ', ' + escapeHtml(listing.region) + '</dd>' +
-    '<dt>Seller</dt><dd>' + escapeHtml(listing.sellerName) + (listing.isDemo ? ' (example seller — not a real person)' : '') + '</dd>' +
-    '<dt>Status</dt><dd>' + (listing.status === 'sold' ? 'Sold' : 'Active') + (listing.pinned ? ' · Pinned' : '') + '</dd>' +
+    '<dt>Category</dt><dd>' + escapeHtml(taxonomyCategoryOf(listing)) + '</dd>' +
+    '<dt>Subcategory</dt><dd>' + escapeHtml(taxonomySubcategoryOf(listing)) + '</dd>' +
+    attrRowsHtml(listing) +
+    '<dt>Condition</dt><dd>' + escapeHtml(normalizeCondition(listing.condition)) + '</dd>' +
+    '<dt>Location</dt><dd>' + escapeHtml(placeLabel(listing)) + ' (approximate centre only — no precise seller address)</dd>' +
+    distHtml +
+    '<dt>Seller</dt><dd>' + escapeHtml(listing.sellerName) + ' (' + escapeHtml(sellerTypeLabel(listing)) + ' seller)' + (listing.isDemo ? ' (example seller — not a real person)' : '') + (listing.verifiedSeller ? ' · Verified seller — “verified” means the seller passed a manual check; it does not guarantee this item.' : ' · Not verified') + '</dd>' +
+    '<dt>Status</dt><dd>' + (listing.status === 'sold' ? 'Sold' : 'Active') + (listing.pinned ? ' · Pinned' : '') + (listing.featured ? ' · Featured' : '') + '</dd>' +
+    '<dt>Popularity</dt><dd>' + counts.viewCount + ' views · ' + counts.contactCount + ' WhatsApp contacts · Score ' + counts.score + (listing.isDemo ? ' (demo counts, not real sales)' : '') + ' — Most popular (views + WhatsApp contacts — not sales, this site has no checkout).</dd>' +
     '</dl>' +
     '<p>' + escapeHtml(listing.description) + '</p>' +
     whatsappButton(listing) +
@@ -518,7 +1520,13 @@ function bindGeoSelects(regionSel, citySel, neighSel, region, city, neighbourhoo
     refreshNeigh();
   }
   function refreshNeigh() {
-    neighSel.innerHTML = '<option value="">Choose a neighbourhood</option>' + neighbourhoodOptions(regionSel.value, citySel.value, neighbourhood).replace('<option value="">All neighbourhoods</option>', '');
+    var list = (GEO[regionSel.value] && GEO[regionSel.value][citySel.value]) || null;
+    if (list && list.length === 0) {
+      neighSel.innerHTML = '<option value="">No neighbourhood — city only</option>';
+      neighSel.removeAttribute('required');
+    } else {
+      neighSel.innerHTML = '<option value="">Choose a neighbourhood</option>' + neighbourhoodOptions(regionSel.value, citySel.value, neighbourhood).replace('<option value="">All neighbourhoods</option>', '');
+    }
   }
   regionSel.addEventListener('change', function () { city = ''; neighbourhood = ''; refreshCities(); });
   citySel.addEventListener('change', function () { neighbourhood = ''; refreshNeigh(); });
@@ -544,13 +1552,19 @@ function renderPublish(app) {
     '</div>' +
     '<div class="form-row">' +
     '<div class="field"><label for="p-category">Category *</label><select id="p-category" required>' + categoryOptions('', false) + '</select></div>' +
-    '<div class="field"><label for="p-condition">Condition *</label><select id="p-condition" required>' + conditionOptions('') + '</select></div>' +
+    '<div class="field"><label for="p-subcategory">Subcategory *</label><select id="p-subcategory" required><option value="">Choose a category first</option></select></div>' +
     '</div>' +
+    '<div id="p-attr-fields"></div>' +
+    '<div class="form-row">' +
+    '<div class="field"><label for="p-condition">Condition *</label><select id="p-condition" required>' + conditionOptions('') + '</select></div>' +
+    '<div class="field"><label for="p-seller-type">Seller type *</label><select id="p-seller-type" required><option value="private">Private</option><option value="business">Business</option></select></div>' +
+    '</div>' +
+    '<p class="small">The free limit of ' + FREE_LIMIT + ' active listings is also enforced by a database trigger (SQL) when the backend is connected — the 6th active listing is refused by the database itself, not only by this page.</p>' +
     '<div class="form-row">' +
     '<div class="field"><label for="p-region">Region *</label><select id="p-region" required></select></div>' +
     '<div class="field"><label for="p-city">City *</label><select id="p-city" required></select></div>' +
     '</div>' +
-    '<div class="field"><label for="p-neighbourhood">Neighbourhood *</label><select id="p-neighbourhood" required></select></div>' +
+    '<div class="field"><label for="p-neighbourhood">Neighbourhood *</label><select id="p-neighbourhood" required></select><span class="hint">Some cities have no neighbourhood level recorded — in that case, leave the city-only choice selected.</span></div>' +
     '<div class="field"><label for="p-description">Description *</label><textarea id="p-description" required maxlength="1000" placeholder="Describe the item or service honestly: condition, what is included, and how pickup works."></textarea></div>' +
     '<div class="form-row">' +
     '<div class="field"><label for="p-seller">Seller display name *</label><input id="p-seller" required maxlength="60" placeholder="The name buyers will see"></div>' +
@@ -567,6 +1581,15 @@ function renderPublish(app) {
   var citySel = document.getElementById('p-city');
   var neighSel = document.getElementById('p-neighbourhood');
   bindGeoSelects(regionSel, citySel, neighSel, '', '', '');
+  var categorySel = document.getElementById('p-category');
+  var subSel = document.getElementById('p-subcategory');
+  var attrFieldsEl = document.getElementById('p-attr-fields');
+  function rebuildPublishAttrs() {
+    subSel.innerHTML = subcategoryOptions(categorySel.value, '', false);
+    attrFieldsEl.innerHTML = attrPublishFields(categorySel.value, {});
+  }
+  categorySel.addEventListener('change', rebuildPublishAttrs);
+  rebuildPublishAttrs();
 
   var form = document.getElementById('publish-form');
   form.addEventListener('submit', function (e) {
@@ -581,16 +1604,27 @@ function renderPublish(app) {
     var title = document.getElementById('p-title').value.trim();
     var priceRaw = document.getElementById('p-price').value.trim();
     var price = Number(priceRaw);
-    var category = document.getElementById('p-category').value;
+    var category = categorySel.value;
+    var subcategory = subSel.value;
     var condition = document.getElementById('p-condition').value;
+    var sellerType = document.getElementById('p-seller-type').value || 'private';
     var region = regionSel.value, city = citySel.value, neighbourhood = neighSel.value;
+    var neighbourhoodRequired = !!(GEO[region] && GEO[region][city] && GEO[region][city].length > 0);
     var description = document.getElementById('p-description').value.trim();
     var seller = document.getElementById('p-seller').value.trim();
     var phoneRaw = document.getElementById('p-phone').value.trim();
     var photoUrl = document.getElementById('p-photo').value.trim();
+    var attrs = readAttrInputs(attrFieldsEl);
+    Object.keys(attrs).forEach(function (k) {
+      var defs = attributesFor(category);
+      var def = null;
+      defs.forEach(function (d) { if (d.key === k) { def = d; } });
+      if (def && def.type === 'number') { attrs[k] = Number(attrs[k]); }
+    });
+    if (attrs.year != null && (attrs.year < 1990 || attrs.year > 2027)) { fail('Year must be between 1990 and 2027.'); return; }
     if (!title) { fail('Please add a title.'); return; }
     if (!priceRaw || !Number.isFinite(price) || price < 0) { fail('Please add a valid price in GHS (0 or more).'); return; }
-    if (!category || !condition || !region || !city || !neighbourhood) { fail('Please choose a category, condition, region, city and neighbourhood.'); return; }
+    if (!category || !subcategory || !condition || !region || !city || (neighbourhoodRequired && !neighbourhood)) { fail('Please choose a category, subcategory, condition, region, city' + (neighbourhoodRequired ? ' and neighbourhood.' : '.')); return; }
     if (!description) { fail('Please add a description.'); return; }
     if (!seller) { fail('Please add a seller display name.'); return; }
     var phoneDigits = null;
@@ -605,11 +1639,11 @@ function renderPublish(app) {
       ref: generateReference(refs),
       title: title, priceGhs: price,
       priceNote: document.getElementById('p-price-note').value.trim(),
-      category: category, condition: condition,
+      category: category, subcategory: subcategory, attrs: attrs, condition: condition,
       region: region, city: city, neighbourhood: neighbourhood,
-      description: description, sellerName: seller,
-      phone: phoneDigits, pinned: false, status: 'active', isDemo: false,
-      exampleLabel: '', photoUrl: photoUrl, createdAt: new Date().toISOString()
+      description: description, sellerName: seller, sellerType: sellerType, verifiedSeller: false,
+      phone: phoneDigits, pinned: false, featured: false, status: 'active', isDemo: false,
+      exampleLabel: '', photoUrl: photoUrl, viewCount: 0, contactCount: 0, createdAt: new Date().toISOString()
     };
     var mine = loadUserListings();
     mine.push(listing);
@@ -619,7 +1653,7 @@ function renderPublish(app) {
     var result = document.getElementById('publish-result');
     result.innerHTML =
       '<div class="notice notice-success"><h2 class="success-title">Listing published (this browser only)</h2>' +
-      '<p><strong>' + escapeHtml(listing.title) + '</strong> · ' + escapeHtml(formatGHS(listing.priceGhs)) + ' · Ref: <strong>' + escapeHtml(listing.ref) + '</strong> · ' + escapeHtml(listing.neighbourhood) + ', ' + escapeHtml(listing.city) + '</p>' +
+      '<p><strong>' + escapeHtml(listing.title) + '</strong> · ' + escapeHtml(formatGHS(listing.priceGhs)) + ' · Ref: <strong>' + escapeHtml(listing.ref) + '</strong> · ' + escapeHtml(placeLabel(listing)) + '</p>' +
       (waUrl
         ? '<p>WhatsApp preview — this is the link buyers will use:</p><p><a class="btn" href="' + escapeHtml(waUrl) + '" target="_blank" rel="noopener noreferrer">Preview WhatsApp message</a></p><p class="small">The link opens WhatsApp with a pre-filled message containing the title, price, reference and neighbourhood.</p>'
         : '<p>No WhatsApp number was added, so this listing has no working WhatsApp link. Delete it and publish again with a number if you want WhatsApp contact.</p>') +
@@ -627,6 +1661,8 @@ function renderPublish(app) {
     form.reset();
     citySel.innerHTML = '<option value="">Choose a city</option>';
     neighSel.innerHTML = '<option value="">Choose a neighbourhood</option>';
+    subSel.innerHTML = '<option value="">Choose a category first</option>';
+    attrFieldsEl.innerHTML = '';
     result.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (activeUserListings().length >= FREE_LIMIT) {
       renderPublish(app);
@@ -653,7 +1689,7 @@ function renderMyListings(app) {
         (l.status === 'sold' ? '<span class="badge badge-sold">Sold</span>' : '') + '</p>' +
         '<h3><a href="#/listing/' + encodeURIComponent(l.id) + '">' + escapeHtml(l.title) + '</a></h3>' +
         '<p class="price">' + escapeHtml(formatGHS(l.priceGhs)) + '</p>' +
-        '<p class="meta">' + escapeHtml(l.neighbourhood) + ', ' + escapeHtml(l.city) + ' · Ref: ' + escapeHtml(l.ref) + '</p>' +
+        '<p class="meta">' + escapeHtml(placeLabel(l)) + ' · Ref: ' + escapeHtml(l.ref) + ' · ' + escapeHtml(taxonomyCategoryOf(l)) + (taxonomySubcategoryOf(l) ? ' · ' + escapeHtml(taxonomySubcategoryOf(l)) : '') + '</p>' +
         (url ? '<p class="small"><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer">Preview WhatsApp link</a></p>' : '<p class="small">No WhatsApp number added — WhatsApp contact is disabled for this listing.</p>') +
         '<div class="card-actions">' +
         '<button class="btn btn-secondary btn-small" type="button" data-action="' + (l.status === 'sold' ? 'unsell' : 'sold') + '" data-id="' + escapeHtml(l.id) + '">' + (l.status === 'sold' ? 'Mark available again' : 'Mark sold') + '</button>' +
@@ -815,6 +1851,14 @@ function renderTrust(app) {
     '<h1>Trust &amp; verification</h1>' +
     '<p class="lead">Verification is optional. It helps buyers know a seller asked to be checked — it never guarantees an item, and it never replaces meeting in person and checking the item yourself.</p>' +
     statusHtml +
+    '<h2>Verification levels</h2>' +
+    '<div class="table-wrap"><table><thead><tr><th>Level</th><th>What it means</th><th>Status</th></tr></thead><tbody>' +
+    '<tr><td><strong>Level 1 — Phone verified (OTP)</strong></td><td>The seller\'s phone number was checked with a one-time code.</td><td>Not implemented — coming later.</td></tr>' +
+    '<tr><td><strong>Level 2 — Ghana Card, manual check</strong></td><td>A person examines the Ghana Card outside this site and records only the decision. No card number and no image of the card is stored — a request only, with a “pending” status.</td><td>Request only (this page). Manual review happens outside this demo.</td></tr>' +
+    '<tr><td><strong>Level 3 — Age / activity</strong></td><td>Account age and activity on the platform.</td><td>Not implemented — coming later.</td></tr>' +
+    '</tbody></table></div>' +
+    '<p><strong>“Verified” does not guarantee an item.</strong> It only means a seller passed one of the checks above. Always meet in person and check the item yourself. No example listing on this site carries a Verified badge.</p>' +
+    '<p><a class="btn" href="#/?verifiedOnly=1">Show verified sellers only</a> <span class="small">This opens search with the “verified sellers only” filter on. No verified sellers exist yet in the demo data.</span></p>' +
     '<h2>How verification works</h2><ol class="steps">' +
     '<li>You send a request below, with only your display name and area. No card details are asked for here.</li>' +
     '<li>A person reviews the request manually, outside this demo frontend.</li>' +
@@ -852,7 +1896,8 @@ function renderTrust(app) {
   document.getElementById('verify-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var name = document.getElementById('v-name').value.trim();
-    if (!name || !regionSel.value || !citySel.value || !neighSel.value || !document.getElementById('v-confirm').checked) { return; }
+    var neighRequired = !!(GEO[regionSel.value] && GEO[regionSel.value][citySel.value] && GEO[regionSel.value][citySel.value].length > 0);
+    if (!name || !regionSel.value || !citySel.value || (neighRequired && !neighSel.value) || !document.getElementById('v-confirm').checked) { return; }
     saveVerification({ displayName: name, region: regionSel.value, city: citySel.value, neighbourhood: neighSel.value, status: 'Pending manual verification', createdAt: new Date().toISOString().slice(0, 10) });
     renderTrust(app);
     window.scrollTo(0, 0);
@@ -868,7 +1913,7 @@ function renderHowItWorks(app) {
     '<h1>How Annonces Ghana works</h1>' +
     '<p class="lead">A simple classifieds site for Ghana. No cart, no delivery, no direct payment for products. You talk to the seller, meet, check the item, and pay in person.</p>' +
     '<ol class="steps">' +
-    '<li><strong>Search.</strong> Use text search, category, and Region &gt; City &gt; Neighbourhood filters — for example Greater Accra &gt; Accra &gt; Madina, or Ashanti &gt; Kumasi &gt; Asokwa.</li>' +
+    '<li><strong>Search.</strong> Use text search, category and subcategory, price range, condition, brand and category attributes, region &gt; city &gt; neighbourhood filters, distance (“Near me”, approximate, from a neighbourhood centre), and sorts including most popular (views + WhatsApp contacts — not sales, this site has no checkout).</li>' +
     '<li><strong>Contact on WhatsApp.</strong> On a real seller listing, the button opens WhatsApp with a pre-filled message: product, price, reference and neighbourhood. Demo listings have the button disabled, because they have no real seller.</li>' +
     '<li><strong>Meet hand to hand.</strong> Agree a public meeting place. Check the item before you pay.</li>' +
     '<li><strong>Pay on pickup, in person.</strong> Cash or mobile money on receipt, agreed between buyer and seller at pickup. No product payment goes through this site.</li>' +
@@ -890,7 +1935,8 @@ function renderHowItWorks(app) {
 function render() {
   var app = document.getElementById('app');
   var hash = window.location.hash || '#/';
-  var parts = hash.replace(/^#\/?/, '').split('/');
+  var path = hash.replace(/^#\/?/, '').split('?')[0];
+  var parts = path.split('/');
   var route = parts[0] || '';
   updateNavCount();
   if (route === '' ) { renderHome(app); }
@@ -911,6 +1957,7 @@ function render() {
 
 /* Browser-only startup: skipped when loaded in Node for testing. */
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  registerContactListener();
   window.addEventListener('hashchange', render);
   render();
 }
@@ -925,7 +1972,22 @@ if (typeof window !== 'undefined') {
     ghsToPesewas: ghsToPesewas,
     generateReference: generateReference,
     FREE_LIMIT: FREE_LIMIT,
-    EXAMPLE_LABEL: EXAMPLE_LABEL
+    EXAMPLE_LABEL: EXAMPLE_LABEL,
+    haversineKm: haversineKm,
+    listingCentroid: listingCentroid,
+    listingDistanceKm: listingDistanceKm,
+    popularityScore: popularityScore,
+    isPopular: isPopular,
+    filteredListings: filteredListings,
+    sortListings: sortListings,
+    TAXONOMY: TAXONOMY,
+    GEO: GEO,
+    CENTROIDS: CENTROIDS,
+    DEMO_LISTINGS: DEMO_LISTINGS,
+    POPULARITY_THRESHOLD: POPULARITY_THRESHOLD,
+    taxonomyCategoryOf: taxonomyCategoryOf,
+    taxonomySubcategoryOf: taxonomySubcategoryOf,
+    LEGACY_CATEGORY_MAP: LEGACY_CATEGORY_MAP
   };
 }
 if (typeof module !== 'undefined' && module.exports) {
@@ -937,6 +1999,21 @@ if (typeof module !== 'undefined' && module.exports) {
     ghsToPesewas: ghsToPesewas,
     generateReference: generateReference,
     FREE_LIMIT: FREE_LIMIT,
-    EXAMPLE_LABEL: EXAMPLE_LABEL
+    EXAMPLE_LABEL: EXAMPLE_LABEL,
+    haversineKm: haversineKm,
+    listingCentroid: listingCentroid,
+    listingDistanceKm: listingDistanceKm,
+    popularityScore: popularityScore,
+    isPopular: isPopular,
+    filteredListings: filteredListings,
+    sortListings: sortListings,
+    TAXONOMY: TAXONOMY,
+    GEO: GEO,
+    CENTROIDS: CENTROIDS,
+    DEMO_LISTINGS: DEMO_LISTINGS,
+    POPULARITY_THRESHOLD: POPULARITY_THRESHOLD,
+    taxonomyCategoryOf: taxonomyCategoryOf,
+    taxonomySubcategoryOf: taxonomySubcategoryOf,
+    LEGACY_CATEGORY_MAP: LEGACY_CATEGORY_MAP
   };
 }

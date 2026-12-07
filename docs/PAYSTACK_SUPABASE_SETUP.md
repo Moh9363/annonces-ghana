@@ -29,6 +29,7 @@ Dans le Dashboard Supabase du nouveau projet :
 1. Ouvrir **SQL Editor → New query**.
 2. Copier le contenu de `supabase/migrations/0001_annonces_ghana.sql` (fichier local du dossier `annonces-ghana`) et le coller dans l'éditeur.
 3. Exécuter (**Run**). La migration est idempotente : elle peut être rejouée sans créer de doublons.
+3b. Recommencer avec `supabase/migrations/0002_filtering_proximity_popularity.sql` (additive, idempotente : sous-catégories, attributs, coordonnées approximatives, compteurs de popularité, niveaux de vérification).
 4. Vérifier, dans **Table Editor** :
    - les 6 tables existent : `sellers`, `listings`, `sponsorship_packs`, `sponsorship_transactions`, `verification_requests`, `ghana_geo` ;
    - `sponsorship_packs` contient 3 lignes : `decouverte` (external, 100,00), `mise-en-avant` (internal, prix NULL), `epingle` (internal, prix NULL) ;
