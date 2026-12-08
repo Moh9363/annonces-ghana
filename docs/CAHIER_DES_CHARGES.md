@@ -11,13 +11,13 @@ Ce projet est **séparé** de Business OS, de Saveurs d'Accra et d'Ooheat. Il ne
 
 ## 1. Vision
 
-Une plateforme de petites annonces simple, pensée pour le téléphone, où un vendeur au Ghana publie une annonce en quelques minutes, et où un acheteur le contacte directement sur WhatsApp pour conclure en main propre. Pas de panier, pas de paiement d'achat en ligne, pas de livraison organisée par la plateforme.
+Une plateforme de petites annonces simple, pensée pour le téléphone, où un vendeur au Ghana publie une annonce en quelques minutes, et où un acheteur le contacte directement sur WhatsApp ou par messagerie interne, pour conclure en main propre. Pas de panier, pas de paiement d'achat en ligne, pas de livraison organisée par la plateforme.
 
 La plateforme ne gagne de l'argent que sur le **sponsoring** : le vendeur paie pour être plus visible, sur la plateforme (interne) ou en publicité externe (Google / Meta). Le vendeur ne paie rien pour publier ses 5 premières annonces actives.
 
 **Principes directeurs**
 
-1. **Simplicité d'abord** : publier, chercher par zone, contacter sur WhatsApp. Rien d'autre au lancement.
+1. **Simplicité d'abord** : publier, chercher par zone, contacter sur WhatsApp ou par messagerie interne. Rien d'autre au lancement.
 2. **La plateforme ne touche jamais l'argent des acheteurs** : l'achat se paie en main propre, hors plateforme. La plateforme n'encaisse que les packs de sponsoring, avec son propre compte Paystack.
 3. **Pas de données d'exemple présentées comme réelles** : aucune annonce, aucun vendeur, aucun numéro inventé.
 4. **Pas de pièce d'identité stockée** : la vérification Ghana Card est manuelle et ne stocke que la décision (voir § 4.4).
@@ -38,6 +38,7 @@ La plateforme ne gagne de l'argent que sur le **sponsoring** : le vendeur paie p
 | Proximité | Bouton « Near me » (géolocalisation avec permission explicite, repli sur le quartier sélectionné), rayons 5/10/25/50/100 km, tri par distance. Distances approximatives depuis des centroïdes de quartier/ville, jamais une adresse précise. |
 | Popularité (proxy) | Compteurs vues + contacts WhatsApp, score = vues + 5 × contacts, badge « Popular » dès 50. Ce n'est pas un nombre de ventes : le site n'a pas de checkout (voir § 2.2). |
 | Contact WhatsApp | Bouton / lien WhatsApp pré-rempli vers le numéro du vendeur, annonce par annonce. La conversation a lieu hors plateforme. |
+| Messagerie instantanée | En plus de WhatsApp, pas à la place : conversations par annonce, texte seul, blocage / signalement, règles de sécurité affichées dans chaque fil. **Démo uniquement** à ce jour (messages stockés dans ce navigateur, `localStorage`) ; la vraie messagerie entre deux téléphones exige un nouveau projet Supabase, la migration `0003_messages.sql` appliquée après 0001 + 0002 et l'authentification connectée (voir `docs/BENADEAL_MODEL_ADAPTATION.md`). Aucune pièce jointe, aucun « lu » inventé, aucune réponse de vendeur inventée. |
 | Sponsoring interne | Packs payants qui mettent une annonce en avant (`is_featured`) et/ou l'épinglent (`is_pinned`) pendant la durée du pack. Prix **à confirmer** (voir § 6). |
 | Sponsoring externe | Packs payants dont 95 % du montant brut part en budget publicitaire externe (Google / Meta) et 5 % revient à la plateforme. Pack Découverte confirmé : **100 GHS**. |
 | Paiement des packs | Paystack Ghana : MTN MoMo, Telecel Cash, cartes. Compte Paystack de la **plateforme** (voir § 9). |
@@ -101,7 +102,7 @@ si une vente a eu lieu, puisqu'il n'y a ni panier ni checkout.
 - **Aucune application native** au lancement (le frontend parallèle est une application web).
 - **Aucune création automatique de campagne publicitaire réelle** : la fonction publicitaire est une ébauche (stub) qui ne dépense rien (voir § 5.4).
 - **Aucun stockage de pièce d'identité** : pas de numéro de carte, pas de photo / scan de carte dans la base (voir § 4.4).
-- **Aucune messagerie interne** au lancement : le contact passe par WhatsApp.
+- **Aucune messagerie réelle entre deux téléphones** au lancement : la messagerie du site est une démo dans ce navigateur uniquement (voir § 2.1). La vraie messagerie exige Supabase + authentification, non connectés à ce jour.
 
 ---
 
@@ -112,14 +113,14 @@ si une vente a eu lieu, puisqu'il n'y a ni panier ni checkout.
 1. Crée son compte, puis son profil vendeur (nom affiché, téléphone WhatsApp facultatif, zone).
 2. Publie une annonce : titre, description, prix en GHS, catégorie, région / ville / quartier, état. Elle devient `active` et visible publiquement.
 3. S'il a déjà 5 annonces actives, la 6e est **refusée par la base** (exception explicite). Il doit d'abord marquer une annonce `sold` ou la laisser expirer.
-4. Reçoit les acheteurs sur WhatsApp (lien pré-rempli avec le titre de l'annonce). Il négocie et conclut en main propre, hors plateforme.
+4. Reçoit les acheteurs sur WhatsApp (lien pré-rempli avec le titre de l'annonce) ou par messagerie interne (démo navigateur uniquement à ce jour). Il négocie et conclut en main propre, hors plateforme.
 5. Marque l'annonce `sold` quand elle est vendue, ou elle passe `expired` quand sa durée de vie se termine (règle d'expiration à définir au lancement — voir § 8, décisions par défaut).
 
 ### 3.2 Acheteur — chercher et contacter
 
 1. Parcourt les annonces actives, filtre par zone (région → ville → quartier), catégorie, prix.
 2. Ouvre une annonce, voit le prix, la zone et le vendeur.
-3. Tape sur le contact WhatsApp : le message pré-rempli mentionne l'annonce. La suite se passe sur WhatsApp et en main propre.
+3. Tape sur le contact WhatsApp : le message pré-rempli mentionne l'annonce. La suite se passe sur WhatsApp et en main propre. Il peut aussi écrire par messagerie interne (démo navigateur uniquement à ce jour, en plus de WhatsApp).
 4. Aucun compte n'est exigé pour consulter les annonces actives.
 
 ### 3.3 Vendeur — acheter un pack de sponsoring
@@ -341,6 +342,7 @@ Compléter `ghana_geo` ville par ville, avec vérification locale. Pas d'extensi
 | Compte Paystack plateforme | **Non créé** (manuel, par Frederico). |
 | Comptes Google Ads / Meta | **Non créés**, non requis au lancement. |
 | Frontend | Construit en parallèle, hors de ce livrable. |
+| Messagerie interne | **Démo navigateur uniquement** (site en ligne, commit `b250114`, vérifié le 7 déc. 2026). Migration `0003_messages.sql` : brouillon, non appliquée. Vraie messagerie : exige le nouveau projet Supabase + authentification. |
 | Annonces / vendeurs | **Aucun.** Aucune donnée d'exemple dans ce backend. |
 | Paiement de bout en bout | **Non testé.** Le test en mode test est décrit dans `docs/PAYSTACK_SUPABASE_SETUP.md`. |
 
